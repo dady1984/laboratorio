@@ -1,0 +1,2784 @@
+{
+ "version": "2026-11-30 revisión 1",
+ "generado": "2026-11-30T15:51:17",
+ "fuente": "/home/david/laboratorio/informes/2026-11-30_base",
+ "reglas_generales": {
+  "datos": "velas diarias; acciones con precios ajustados (yfinance), cripto Binance spot /USDT",
+  "sigma60": "desvío estándar de r en los últimos 60 días (incluye el día indicado)",
+  "A_un_anio": {
+   "acciones": 252,
+   "cripto": 365
+  },
+  "medias": "SMA20/50/200 y RSI14 en ruedas (barras), igual en acciones y cripto",
+  "sin_futuro": "la señal del día t usa solo datos hasta el cierre de t",
+  "entrada": "cierre de t+1",
+  "salida": "cierre de t+1+h, con h = 5, 10, 20, 60 ruedas",
+  "codigo_referencia": "~/laboratorio/investigacion/patrones.py → detectar(df, A)"
+ },
+ "criterios": {
+  "exceso": "retorno del evento - retorno medio a h ruedas del mismo activo comprando cualquier día",
+  "exceso_periodo": "exceso promedio por período de calendario (semana 5d, mes 10/20d, trimestre 60d) y luego promedio de esos períodos; es el que mide el t y el que se usa para decidir",
+  "t": "test t de una muestra sobre los excesos promedio por período",
+  "q": "p corregido por Benjamini-Hochberg sobre las 144 pruebas (familia 'ETFs': sus 72 pruebas)",
+  "estado_oficial": "regla original a 20d. Descubrir: acciones 2005-2017, cripto 2018-2022. Confirmar: acciones 2018-2026, cripto 2023-2026. prometedor = N>=30 en cada período, mismo signo, t>2 al descubrir y t>1,5 al confirmar; dudoso = cumple en uno solo; descartado = el resto. t con signo: solo cuentan efectos a favor de comprar",
+  "filtro_q_mitades": "q<0,10 y mismo signo del exceso por período antes y después de la fecha mediana (informativo)",
+  "supera_costos": "exceso por período > costo ida y vuelta (acciones/CEDEARs 1%, cripto 0,2%)",
+  "sostiene_etf": "solo acciones: con solo los 11 ETFs el exceso por período tiene el mismo signo y |t|>=1,5 → sí; mismo signo con |t| bajo 1,5 → débil; signo opuesto → no"
+ },
+ "patrones": {
+  "P1": {
+   "nombre": "5 días seguidos de baja",
+   "definicion": "5 días seguidos de cierre en baja (de cualquier tamaño).",
+   "regla_exacta": "racha de días con r<0 que termina en t llega exactamente a 5",
+   "cuenta_como_evento": "el día en que la racha llega a 5 (una vez por racha)",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 1668,
+      "desc_exceso_periodo": 0.00768,
+      "desc_t": 1.66354,
+      "conf_n": 1450,
+      "conf_exceso_periodo": 0.00395,
+      "conf_t": 0.71678,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 3134,
+       "n_periodos": 824,
+       "exceso_periodo": 0.00221,
+       "exceso_evento": 0.00172,
+       "exceso_mediana": 0.00182,
+       "pct_pos": 0.56509,
+       "base_pct_pos": 0.5461,
+       "t": 1.39146,
+       "q": 0.51837,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no"
+      },
+      "10": {
+       "n": 3125,
+       "n_periodos": 260,
+       "exceso_periodo": 0.00411,
+       "exceso_evento": -0.00064,
+       "exceso_mediana": -0.00011,
+       "pct_pos": 0.55232,
+       "base_pct_pos": 0.5618,
+       "t": 1.75047,
+       "q": 0.3507,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no"
+      },
+      "20": {
+       "n": 3118,
+       "n_periodos": 259,
+       "exceso_periodo": 0.00615,
+       "exceso_evento": 0.00139,
+       "exceso_mediana": 0.00319,
+       "pct_pos": 0.58659,
+       "base_pct_pos": 0.57918,
+       "t": 1.74141,
+       "q": 0.3507,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no"
+      },
+      "60": {
+       "n": 3088,
+       "n_periodos": 87,
+       "exceso_periodo": 0.01058,
+       "exceso_evento": 0.00423,
+       "exceso_mediana": 0.00586,
+       "pct_pos": 0.64087,
+       "base_pct_pos": 0.62171,
+       "t": 1.21309,
+       "q": 0.547,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "sí"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 118,
+      "desc_exceso_periodo": 0.00217,
+      "desc_t": 0.05413,
+      "conf_n": 123,
+      "conf_exceso_periodo": 0.00494,
+      "conf_t": 0.15235,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 245,
+       "n_periodos": 123,
+       "exceso_periodo": -0.01343,
+       "exceso_evento": -0.01363,
+       "exceso_mediana": -0.01652,
+       "pct_pos": 0.44082,
+       "base_pct_pos": 0.48962,
+       "t": -1.73233,
+       "q": 0.35277,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 245,
+       "n_periodos": 75,
+       "exceso_periodo": 0.00329,
+       "exceso_evento": -0.00332,
+       "exceso_mediana": -0.0218,
+       "pct_pos": 0.4898,
+       "base_pct_pos": 0.49033,
+       "t": 0.22956,
+       "q": 0.96677,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "20": {
+       "n": 241,
+       "n_periodos": 74,
+       "exceso_periodo": 0.00341,
+       "exceso_evento": -0.01641,
+       "exceso_mediana": -0.04528,
+       "pct_pos": 0.46473,
+       "base_pct_pos": 0.47902,
+       "t": 0.12927,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "60": {
+       "n": 236,
+       "n_periodos": 34,
+       "exceso_periodo": 0.18315,
+       "exceso_evento": 0.0959,
+       "exceso_mediana": -0.13388,
+       "pct_pos": 0.55085,
+       "base_pct_pos": 0.49045,
+       "t": 1.02743,
+       "q": 0.62338,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      }
+     }
+    }
+   }
+  },
+  "P2": {
+   "nombre": "Caída 5 días < -2σ",
+   "definicion": "La caída de los últimos 5 días es mayor a 2 desvíos de 5 días.",
+   "regla_exacta": "c_t/c_{t-5}-1 < -2 × sigma60_{t-5} × √5",
+   "cuenta_como_evento": "primer día de cada racha en que se cumple",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 1877,
+      "desc_exceso_periodo": 0.00806,
+      "desc_t": 1.71437,
+      "conf_n": 1632,
+      "conf_exceso_periodo": 0.00378,
+      "conf_t": 0.71731,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 3543,
+       "n_periodos": 720,
+       "exceso_periodo": 0.00257,
+       "exceso_evento": 0.00309,
+       "exceso_mediana": 0.00446,
+       "pct_pos": 0.58736,
+       "base_pct_pos": 0.55089,
+       "t": 1.67658,
+       "q": 0.36335,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no"
+      },
+      "10": {
+       "n": 3531,
+       "n_periodos": 248,
+       "exceso_periodo": 0.00705,
+       "exceso_evento": -0.0003,
+       "exceso_mediana": 0.00273,
+       "pct_pos": 0.57009,
+       "base_pct_pos": 0.5677,
+       "t": 2.74322,
+       "q": 0.13291,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no"
+      },
+      "20": {
+       "n": 3509,
+       "n_periodos": 247,
+       "exceso_periodo": 0.00634,
+       "exceso_evento": -0.00048,
+       "exceso_mediana": 0.00458,
+       "pct_pos": 0.60131,
+       "base_pct_pos": 0.58689,
+       "t": 1.80435,
+       "q": 0.3507,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no"
+      },
+      "60": {
+       "n": 3493,
+       "n_periodos": 85,
+       "exceso_periodo": 0.02142,
+       "exceso_evento": 0.0101,
+       "exceso_mediana": 0.01098,
+       "pct_pos": 0.66962,
+       "base_pct_pos": 0.63219,
+       "t": 2.32109,
+       "q": 0.18876,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "sí"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 108,
+      "desc_exceso_periodo": -0.01773,
+      "desc_t": -0.72714,
+      "conf_n": 78,
+      "conf_exceso_periodo": -0.0255,
+      "conf_t": -0.98466,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 197,
+       "n_periodos": 67,
+       "exceso_periodo": -0.02226,
+       "exceso_evento": -0.02049,
+       "exceso_mediana": -0.01829,
+       "pct_pos": 0.45685,
+       "base_pct_pos": 0.49396,
+       "t": -2.23485,
+       "q": 0.21737,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 196,
+       "n_periodos": 45,
+       "exceso_periodo": -0.02699,
+       "exceso_evento": -0.0286,
+       "exceso_mediana": -0.0214,
+       "pct_pos": 0.47449,
+       "base_pct_pos": 0.49589,
+       "t": -1.9512,
+       "q": 0.33073,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 186,
+       "n_periodos": 44,
+       "exceso_periodo": -0.02108,
+       "exceso_evento": -0.03187,
+       "exceso_mediana": -0.0341,
+       "pct_pos": 0.50538,
+       "base_pct_pos": 0.48601,
+       "t": -1.19732,
+       "q": 0.547,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 186,
+       "n_periodos": 27,
+       "exceso_periodo": 0.13954,
+       "exceso_evento": -0.07153,
+       "exceso_mediana": -0.19262,
+       "pct_pos": 0.44086,
+       "base_pct_pos": 0.49986,
+       "t": 0.59858,
+       "q": 0.80565,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      }
+     }
+    }
+   }
+  },
+  "P3": {
+   "nombre": "P2 + día 6 en suba",
+   "definicion": "Se dio P2 ayer y hoy cerró en suba (el rebote ya empezó).",
+   "regla_exacta": "condición P2 verdadera en t-1 y r_t > 0",
+   "cuenta_como_evento": "primer día de cada racha en que se cumple",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "dudoso",
+     "estado_lectura_simetrica_info": "dudoso",
+     "clasificacion_20d": {
+      "desc_n": 1759,
+      "desc_exceso_periodo": 0.01082,
+      "desc_t": 2.0203,
+      "conf_n": 1620,
+      "conf_exceso_periodo": -0.0001,
+      "conf_t": -0.01975,
+      "mismo_signo": false
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 3405,
+       "n_periodos": 678,
+       "exceso_periodo": -0.00269,
+       "exceso_evento": -0.00314,
+       "exceso_mediana": 0.00151,
+       "pct_pos": 0.55507,
+       "base_pct_pos": 0.55125,
+       "t": -1.6355,
+       "q": 0.37812,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 3403,
+       "n_periodos": 250,
+       "exceso_periodo": 0.00479,
+       "exceso_evento": -0.00448,
+       "exceso_mediana": 0.00162,
+       "pct_pos": 0.56832,
+       "base_pct_pos": 0.56816,
+       "t": 1.77629,
+       "q": 0.3507,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no"
+      },
+      "20": {
+       "n": 3379,
+       "n_periodos": 249,
+       "exceso_periodo": 0.00648,
+       "exceso_evento": 0.00088,
+       "exceso_mediana": 0.00496,
+       "pct_pos": 0.59929,
+       "base_pct_pos": 0.58757,
+       "t": 1.67575,
+       "q": 0.36335,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no"
+      },
+      "60": {
+       "n": 3367,
+       "n_periodos": 85,
+       "exceso_periodo": 0.01842,
+       "exceso_evento": 0.01453,
+       "exceso_mediana": 0.01543,
+       "pct_pos": 0.66825,
+       "base_pct_pos": 0.63284,
+       "t": 1.84681,
+       "q": 0.3507,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "sí"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "dudoso",
+     "clasificacion_20d": {
+      "desc_n": 136,
+      "desc_exceso_periodo": -0.00491,
+      "desc_t": -0.14665,
+      "conf_n": 80,
+      "conf_exceso_periodo": -0.04074,
+      "conf_t": -1.67099,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 227,
+       "n_periodos": 66,
+       "exceso_periodo": -0.00612,
+       "exceso_evento": 0.00308,
+       "exceso_mediana": -0.00303,
+       "pct_pos": 0.51982,
+       "base_pct_pos": 0.49731,
+       "t": -0.58249,
+       "q": 0.80565,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 226,
+       "n_periodos": 44,
+       "exceso_periodo": -0.00363,
+       "exceso_evento": 0.00503,
+       "exceso_mediana": -0.00591,
+       "pct_pos": 0.53097,
+       "base_pct_pos": 0.50035,
+       "t": -0.29354,
+       "q": 0.95651,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 216,
+       "n_periodos": 43,
+       "exceso_periodo": -0.02074,
+       "exceso_evento": -0.00846,
+       "exceso_mediana": -0.02246,
+       "pct_pos": 0.56944,
+       "base_pct_pos": 0.49149,
+       "t": -0.96427,
+       "q": 0.64653,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 216,
+       "n_periodos": 27,
+       "exceso_periodo": 0.10889,
+       "exceso_evento": -0.03164,
+       "exceso_mediana": -0.15244,
+       "pct_pos": 0.52778,
+       "base_pct_pos": 0.50643,
+       "t": 0.70827,
+       "q": 0.77383,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      }
+     }
+    }
+   }
+  },
+  "P4": {
+   "nombre": "Caída 1 día < -3σ",
+   "definicion": "Caída de un día mayor a 3 desvíos.",
+   "regla_exacta": "r_t < -3 × sigma60_{t-1}",
+   "cuenta_como_evento": "primer día de cada racha en que se cumple",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 1052,
+      "desc_exceso_periodo": 0.00132,
+      "desc_t": 0.23776,
+      "conf_n": 1051,
+      "conf_exceso_periodo": 0.00034,
+      "conf_t": 0.04967,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 2128,
+       "n_periodos": 620,
+       "exceso_periodo": -0.0011,
+       "exceso_evento": -0.00372,
+       "exceso_mediana": 0.00113,
+       "pct_pos": 0.5484,
+       "base_pct_pos": 0.55191,
+       "t": -0.60166,
+       "q": 0.80565,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "no (signo opuesto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 2127,
+       "n_periodos": 246,
+       "exceso_periodo": 0.00036,
+       "exceso_evento": -0.0073,
+       "exceso_mediana": -0.00109,
+       "pct_pos": 0.53973,
+       "base_pct_pos": 0.56921,
+       "t": 0.09924,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no"
+      },
+      "20": {
+       "n": 2103,
+       "n_periodos": 245,
+       "exceso_periodo": 0.0009,
+       "exceso_evento": -0.00598,
+       "exceso_mediana": -1e-05,
+       "pct_pos": 0.58203,
+       "base_pct_pos": 0.58888,
+       "t": 0.21124,
+       "q": 0.97508,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no"
+      },
+      "60": {
+       "n": 2090,
+       "n_periodos": 86,
+       "exceso_periodo": 0.01729,
+       "exceso_evento": 0.0097,
+       "exceso_mediana": 0.00943,
+       "pct_pos": 0.65742,
+       "base_pct_pos": 0.63507,
+       "t": 1.77555,
+       "q": 0.3507,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "sí"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "dudoso",
+     "clasificacion_20d": {
+      "desc_n": 87,
+      "desc_exceso_periodo": -0.01108,
+      "desc_t": -0.3544,
+      "conf_n": 61,
+      "conf_exceso_periodo": -0.05909,
+      "conf_t": -1.92458,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 156,
+       "n_periodos": 48,
+       "exceso_periodo": -0.02739,
+       "exceso_evento": -0.04046,
+       "exceso_mediana": -0.03342,
+       "pct_pos": 0.38462,
+       "base_pct_pos": 0.49435,
+       "t": -1.83944,
+       "q": 0.3507,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 154,
+       "n_periodos": 40,
+       "exceso_periodo": -0.01156,
+       "exceso_evento": -0.03671,
+       "exceso_mediana": -0.0336,
+       "pct_pos": 0.42857,
+       "base_pct_pos": 0.49613,
+       "t": -0.67012,
+       "q": 0.77992,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 148,
+       "n_periodos": 40,
+       "exceso_periodo": -0.02909,
+       "exceso_evento": -0.05502,
+       "exceso_mediana": -0.05741,
+       "pct_pos": 0.45946,
+       "base_pct_pos": 0.48703,
+       "t": -1.27935,
+       "q": 0.547,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 145,
+       "n_periodos": 27,
+       "exceso_periodo": 0.0132,
+       "exceso_evento": -0.0667,
+       "exceso_mediana": -0.19909,
+       "pct_pos": 0.44828,
+       "base_pct_pos": 0.50026,
+       "t": 0.11947,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      }
+     }
+    }
+   }
+  },
+  "P5": {
+   "nombre": "Suba 1 día > +3σ",
+   "definicion": "Suba de un día mayor a 3 desvíos.",
+   "regla_exacta": "r_t > +3 × sigma60_{t-1}",
+   "cuenta_como_evento": "primer día de cada racha en que se cumple",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 1115,
+      "desc_exceso_periodo": 0.00036,
+      "desc_t": 0.07846,
+      "conf_n": 899,
+      "conf_exceso_periodo": -0.0019,
+      "conf_t": -0.309,
+      "mismo_signo": false
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 2030,
+       "n_periodos": 761,
+       "exceso_periodo": 2e-05,
+       "exceso_evento": -0.00554,
+       "exceso_mediana": -0.00177,
+       "pct_pos": 0.51626,
+       "base_pct_pos": 0.54734,
+       "t": 0.0128,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "no (signo opuesto)",
+       "supera_costos": "no"
+      },
+      "10": {
+       "n": 2029,
+       "n_periodos": 255,
+       "exceso_periodo": -0.00149,
+       "exceso_evento": -0.00371,
+       "exceso_mediana": 0.00012,
+       "pct_pos": 0.55939,
+       "base_pct_pos": 0.56403,
+       "t": -0.60344,
+       "q": 0.80565,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 2014,
+       "n_periodos": 254,
+       "exceso_periodo": -0.00057,
+       "exceso_evento": -0.0015,
+       "exceso_mediana": 0.00237,
+       "pct_pos": 0.57944,
+       "base_pct_pos": 0.58208,
+       "t": -0.15252,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 2001,
+       "n_periodos": 86,
+       "exceso_periodo": -0.00421,
+       "exceso_evento": 0.004,
+       "exceso_mediana": -0.00298,
+       "pct_pos": 0.63568,
+       "base_pct_pos": 0.627,
+       "t": -0.45603,
+       "q": 0.86605,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 122,
+      "desc_exceso_periodo": 0.05991,
+      "desc_t": 1.0971,
+      "conf_n": 114,
+      "conf_exceso_periodo": -0.02544,
+      "conf_t": -0.5889,
+      "mismo_signo": false
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 236,
+       "n_periodos": 128,
+       "exceso_periodo": 0.021,
+       "exceso_evento": 0.02969,
+       "exceso_mediana": -0.00356,
+       "pct_pos": 0.5339,
+       "base_pct_pos": 0.48871,
+       "t": 0.98851,
+       "q": 0.64067,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "10": {
+       "n": 236,
+       "n_periodos": 72,
+       "exceso_periodo": 0.01507,
+       "exceso_evento": 0.04933,
+       "exceso_mediana": -0.00894,
+       "pct_pos": 0.54237,
+       "base_pct_pos": 0.48952,
+       "t": 0.74015,
+       "q": 0.76411,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "20": {
+       "n": 236,
+       "n_periodos": 72,
+       "exceso_periodo": 0.01842,
+       "exceso_evento": 0.07736,
+       "exceso_mediana": -0.02311,
+       "pct_pos": 0.51695,
+       "base_pct_pos": 0.47882,
+       "t": 0.52366,
+       "q": 0.83374,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "60": {
+       "n": 235,
+       "n_periodos": 35,
+       "exceso_periodo": -0.03808,
+       "exceso_evento": 0.10514,
+       "exceso_mediana": -0.15752,
+       "pct_pos": 0.5234,
+       "base_pct_pos": 0.49053,
+       "t": -0.38788,
+       "q": 0.8927,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     }
+    }
+   }
+  },
+  "P6": {
+   "nombre": "5 días seguidos de suba",
+   "definicion": "5 días seguidos de cierre en suba.",
+   "regla_exacta": "racha de días con r>0 que termina en t llega exactamente a 5",
+   "cuenta_como_evento": "el día en que la racha llega a 5 (una vez por racha)",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 2561,
+      "desc_exceso_periodo": -0.00647,
+      "desc_t": -1.57925,
+      "conf_n": 2148,
+      "conf_exceso_periodo": -0.00597,
+      "conf_t": -1.24358,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": true,
+     "plazos": {
+      "5": {
+       "n": 4716,
+       "n_periodos": 938,
+       "exceso_periodo": -0.00424,
+       "exceso_evento": -0.00133,
+       "exceso_mediana": -6e-05,
+       "pct_pos": 0.55216,
+       "base_pct_pos": 0.55236,
+       "t": -3.7471,
+       "q": 0.01367,
+       "filtro_q_mitades": true,
+       "sostiene_etf": "sí",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 4714,
+       "n_periodos": 262,
+       "exceso_periodo": -0.00722,
+       "exceso_evento": -0.00122,
+       "exceso_mediana": 0.00022,
+       "pct_pos": 0.56746,
+       "base_pct_pos": 0.56959,
+       "t": -3.21621,
+       "q": 0.05266,
+       "filtro_q_mitades": true,
+       "sostiene_etf": "sí",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 4709,
+       "n_periodos": 261,
+       "exceso_periodo": -0.00627,
+       "exceso_evento": -0.00101,
+       "exceso_mediana": 0.0,
+       "pct_pos": 0.59015,
+       "base_pct_pos": 0.58975,
+       "t": -2.01385,
+       "q": 0.28694,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 4677,
+       "n_periodos": 87,
+       "exceso_periodo": -0.01258,
+       "exceso_evento": -0.00555,
+       "exceso_mediana": -0.00653,
+       "pct_pos": 0.62369,
+       "base_pct_pos": 0.63701,
+       "t": -1.68361,
+       "q": 0.36335,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "dudoso",
+     "clasificacion_20d": {
+      "desc_n": 132,
+      "desc_exceso_periodo": 0.00994,
+      "desc_t": 0.23519,
+      "conf_n": 133,
+      "conf_exceso_periodo": -0.05427,
+      "conf_t": -3.00722,
+      "mismo_signo": false
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 265,
+       "n_periodos": 143,
+       "exceso_periodo": -0.00102,
+       "exceso_evento": 0.00431,
+       "exceso_mediana": -0.0093,
+       "pct_pos": 0.49811,
+       "base_pct_pos": 0.49503,
+       "t": -0.10678,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 265,
+       "n_periodos": 83,
+       "exceso_periodo": -0.01479,
+       "exceso_evento": 0.00815,
+       "exceso_mediana": -0.01334,
+       "pct_pos": 0.51321,
+       "base_pct_pos": 0.49751,
+       "t": -1.0268,
+       "q": 0.62338,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 265,
+       "n_periodos": 83,
+       "exceso_periodo": -0.02023,
+       "exceso_evento": 0.01824,
+       "exceso_mediana": -0.0374,
+       "pct_pos": 0.48302,
+       "base_pct_pos": 0.48876,
+       "t": -0.83974,
+       "q": 0.69496,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 265,
+       "n_periodos": 35,
+       "exceso_periodo": -0.06507,
+       "exceso_evento": 0.07498,
+       "exceso_mediana": -0.12295,
+       "pct_pos": 0.57736,
+       "base_pct_pos": 0.50232,
+       "t": -0.83379,
+       "q": 0.69496,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     }
+    }
+   }
+  },
+  "P7": {
+   "nombre": "Cruce arriba de media 50",
+   "definicion": "El precio cruza hacia arriba la media de 50.",
+   "regla_exacta": "c_t > SMA50_t y c_{t-1} ≤ SMA50_{t-1}",
+   "cuenta_como_evento": "el día del cruce",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 5191,
+      "desc_exceso_periodo": -0.00057,
+      "desc_t": -0.15915,
+      "conf_n": 4163,
+      "conf_exceso_periodo": -0.00591,
+      "conf_t": -1.23337,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 9379,
+       "n_periodos": 1112,
+       "exceso_periodo": -0.00226,
+       "exceso_evento": -0.00104,
+       "exceso_mediana": 0.00025,
+       "pct_pos": 0.54355,
+       "base_pct_pos": 0.54975,
+       "t": -2.66792,
+       "q": 0.13291,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 9376,
+       "n_periodos": 261,
+       "exceso_periodo": -0.00217,
+       "exceso_evento": -0.00048,
+       "exceso_mediana": 0.00128,
+       "pct_pos": 0.57061,
+       "base_pct_pos": 0.56649,
+       "t": -1.19707,
+       "q": 0.547,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 9354,
+       "n_periodos": 260,
+       "exceso_periodo": -0.00275,
+       "exceso_evento": -0.00026,
+       "exceso_mediana": 0.00156,
+       "pct_pos": 0.58403,
+       "base_pct_pos": 0.58534,
+       "t": -0.9535,
+       "q": 0.64653,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 9263,
+       "n_periodos": 87,
+       "exceso_periodo": -0.00043,
+       "exceso_evento": -0.00087,
+       "exceso_mediana": -0.00032,
+       "pct_pos": 0.63176,
+       "base_pct_pos": 0.63083,
+       "t": -0.05484,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "no (signo opuesto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 291,
+      "desc_exceso_periodo": 0.01149,
+      "desc_t": 0.26539,
+      "conf_n": 308,
+      "conf_exceso_periodo": -0.01493,
+      "conf_t": -0.45267,
+      "mismo_signo": false
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 599,
+       "n_periodos": 254,
+       "exceso_periodo": -0.00975,
+       "exceso_evento": -0.00556,
+       "exceso_mediana": -0.0127,
+       "pct_pos": 0.48581,
+       "base_pct_pos": 0.49097,
+       "t": -1.77614,
+       "q": 0.3507,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 599,
+       "n_periodos": 93,
+       "exceso_periodo": -0.01308,
+       "exceso_evento": -0.00219,
+       "exceso_mediana": -0.02898,
+       "pct_pos": 0.47245,
+       "base_pct_pos": 0.49267,
+       "t": -0.92418,
+       "q": 0.65221,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 599,
+       "n_periodos": 93,
+       "exceso_periodo": -0.00072,
+       "exceso_evento": 0.0038,
+       "exceso_mediana": -0.04997,
+       "pct_pos": 0.48414,
+       "base_pct_pos": 0.48293,
+       "t": -0.02614,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 597,
+       "n_periodos": 35,
+       "exceso_periodo": -0.03038,
+       "exceso_evento": -0.03992,
+       "exceso_mediana": -0.19059,
+       "pct_pos": 0.44891,
+       "base_pct_pos": 0.49731,
+       "t": -0.3664,
+       "q": 0.90484,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     }
+    }
+   }
+  },
+  "P8": {
+   "nombre": "Cruce dorado (50>200)",
+   "definicion": "Cruce dorado: la media de 50 cruza arriba de la de 200.",
+   "regla_exacta": "SMA50_t > SMA200_t y SMA50_{t-1} ≤ SMA200_{t-1}",
+   "cuenta_como_evento": "el día del cruce",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "dudoso",
+     "clasificacion_20d": {
+      "desc_n": 371,
+      "desc_exceso_periodo": 0.00366,
+      "desc_t": 0.50764,
+      "conf_n": 321,
+      "conf_exceso_periodo": -0.01799,
+      "conf_t": -2.23618,
+      "mismo_signo": false
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 693,
+       "n_periodos": 433,
+       "exceso_periodo": 0.00039,
+       "exceso_evento": 0.00075,
+       "exceso_mediana": 0.00227,
+       "pct_pos": 0.5671,
+       "base_pct_pos": 0.54743,
+       "t": 0.19213,
+       "q": 0.98446,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no"
+      },
+      "10": {
+       "n": 692,
+       "n_periodos": 196,
+       "exceso_periodo": -0.00115,
+       "exceso_evento": 0.00073,
+       "exceso_mediana": 0.00275,
+       "pct_pos": 0.60549,
+       "base_pct_pos": 0.56366,
+       "t": -0.25828,
+       "q": 0.96379,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "no (signo opuesto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 692,
+       "n_periodos": 196,
+       "exceso_periodo": -0.00628,
+       "exceso_evento": -0.00191,
+       "exceso_mediana": 0.00343,
+       "pct_pos": 0.59971,
+       "base_pct_pos": 0.58099,
+       "t": -1.16138,
+       "q": 0.547,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "no (signo opuesto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 682,
+       "n_periodos": 81,
+       "exceso_periodo": -0.00539,
+       "exceso_evento": 0.00665,
+       "exceso_mediana": 0.00332,
+       "pct_pos": 0.65103,
+       "base_pct_pos": 0.62458,
+       "t": -0.44126,
+       "q": 0.87221,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 28,
+      "desc_exceso_periodo": -0.01711,
+      "desc_t": -0.33683,
+      "conf_n": 37,
+      "conf_exceso_periodo": 0.04753,
+      "conf_t": 0.8081,
+      "mismo_signo": false
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 65,
+       "n_periodos": 50,
+       "exceso_periodo": 0.00414,
+       "exceso_evento": -0.00437,
+       "exceso_mediana": -0.01992,
+       "pct_pos": 0.41538,
+       "base_pct_pos": 0.49084,
+       "t": 0.18202,
+       "q": 0.98648,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "10": {
+       "n": 65,
+       "n_periodos": 32,
+       "exceso_periodo": 0.00243,
+       "exceso_evento": 0.00386,
+       "exceso_mediana": -0.02363,
+       "pct_pos": 0.47692,
+       "base_pct_pos": 0.49252,
+       "t": 0.09725,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "20": {
+       "n": 65,
+       "n_periodos": 32,
+       "exceso_periodo": 0.01925,
+       "exceso_evento": 0.02085,
+       "exceso_mediana": -0.00974,
+       "pct_pos": 0.55385,
+       "base_pct_pos": 0.48285,
+       "t": 0.48523,
+       "q": 0.8571,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "60": {
+       "n": 63,
+       "n_periodos": 19,
+       "exceso_periodo": 0.55534,
+       "exceso_evento": 0.15058,
+       "exceso_mediana": -0.12398,
+       "pct_pos": 0.5873,
+       "base_pct_pos": 0.50014,
+       "t": 1.07901,
+       "q": 0.62338,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      }
+     }
+    }
+   }
+  },
+  "P9": {
+   "nombre": "Cruce de la muerte (50<200)",
+   "definicion": "Cruce de la muerte: la media de 50 cruza abajo de la de 200.",
+   "regla_exacta": "SMA200_t > SMA50_t y SMA200_{t-1} ≤ SMA50_{t-1}",
+   "cuenta_como_evento": "el día del cruce",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 363,
+      "desc_exceso_periodo": 0.00163,
+      "desc_t": 0.24067,
+      "conf_n": 334,
+      "conf_exceso_periodo": -0.00585,
+      "conf_t": -0.57934,
+      "mismo_signo": false
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 700,
+       "n_periodos": 447,
+       "exceso_periodo": -0.00105,
+       "exceso_evento": 7e-05,
+       "exceso_mediana": 0.00216,
+       "pct_pos": 0.55,
+       "base_pct_pos": 0.54717,
+       "t": -0.46868,
+       "q": 0.86067,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "no (signo opuesto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 700,
+       "n_periodos": 206,
+       "exceso_periodo": 0.00305,
+       "exceso_evento": 0.00551,
+       "exceso_mediana": 0.00602,
+       "pct_pos": 0.60143,
+       "base_pct_pos": 0.56342,
+       "t": 0.69212,
+       "q": 0.77383,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no"
+      },
+      "20": {
+       "n": 697,
+       "n_periodos": 205,
+       "exceso_periodo": -0.00187,
+       "exceso_evento": 0.0035,
+       "exceso_mediana": 0.00969,
+       "pct_pos": 0.61693,
+       "base_pct_pos": 0.58081,
+       "t": -0.31623,
+       "q": 0.94182,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 693,
+       "n_periodos": 82,
+       "exceso_periodo": 0.01324,
+       "exceso_evento": 0.01378,
+       "exceso_mediana": 0.00999,
+       "pct_pos": 0.67821,
+       "base_pct_pos": 0.62403,
+       "t": 1.31846,
+       "q": 0.52911,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "sí"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 29,
+      "desc_exceso_periodo": 0.02066,
+      "desc_t": 0.51133,
+      "conf_n": 32,
+      "conf_exceso_periodo": -0.02204,
+      "conf_t": -0.54408,
+      "mismo_signo": false
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 63,
+       "n_periodos": 50,
+       "exceso_periodo": 0.01682,
+       "exceso_evento": 0.01887,
+       "exceso_mediana": 0.02599,
+       "pct_pos": 0.68254,
+       "base_pct_pos": 0.49004,
+       "t": 1.24833,
+       "q": 0.547,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "10": {
+       "n": 61,
+       "n_periodos": 32,
+       "exceso_periodo": 0.02229,
+       "exceso_evento": 0.01878,
+       "exceso_mediana": 0.01797,
+       "pct_pos": 0.67213,
+       "base_pct_pos": 0.49269,
+       "t": 1.36016,
+       "q": 0.51837,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "20": {
+       "n": 61,
+       "n_periodos": 32,
+       "exceso_periodo": 0.00064,
+       "exceso_evento": 0.00299,
+       "exceso_mediana": -0.03803,
+       "pct_pos": 0.54098,
+       "base_pct_pos": 0.48363,
+       "t": 0.02267,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no"
+      },
+      "60": {
+       "n": 60,
+       "n_periodos": 23,
+       "exceso_periodo": 0.06659,
+       "exceso_evento": 0.01563,
+       "exceso_mediana": -0.04803,
+       "pct_pos": 0.6,
+       "base_pct_pos": 0.49971,
+       "t": 0.85532,
+       "q": 0.69496,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      }
+     }
+    }
+   }
+  },
+  "P10": {
+   "nombre": "RSI14 < 30 (1er día)",
+   "definicion": "RSI de 14 por debajo de 30.",
+   "regla_exacta": "RSI14_t < 30 (RSI de Wilder, media exponencial alfa=1/14)",
+   "cuenta_como_evento": "primer día de cada racha bajo 30",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "dudoso",
+     "estado_lectura_simetrica_info": "dudoso",
+     "clasificacion_20d": {
+      "desc_n": 1375,
+      "desc_exceso_periodo": 0.00939,
+      "desc_t": 1.69604,
+      "conf_n": 1242,
+      "conf_exceso_periodo": 0.0162,
+      "conf_t": 1.81681,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": true,
+     "plazos": {
+      "5": {
+       "n": 2646,
+       "n_periodos": 662,
+       "exceso_periodo": 0.00395,
+       "exceso_evento": 0.00373,
+       "exceso_mediana": 0.00503,
+       "pct_pos": 0.58314,
+       "base_pct_pos": 0.54553,
+       "t": 2.049,
+       "q": 0.28016,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no"
+      },
+      "10": {
+       "n": 2635,
+       "n_periodos": 240,
+       "exceso_periodo": 0.01239,
+       "exceso_evento": 0.00185,
+       "exceso_mediana": 0.00361,
+       "pct_pos": 0.57533,
+       "base_pct_pos": 0.56146,
+       "t": 4.22298,
+       "q": 0.00494,
+       "filtro_q_mitades": true,
+       "sostiene_etf": "sí",
+       "supera_costos": "sí"
+      },
+      "20": {
+       "n": 2617,
+       "n_periodos": 239,
+       "exceso_periodo": 0.01224,
+       "exceso_evento": 0.00175,
+       "exceso_mediana": 0.00517,
+       "pct_pos": 0.59457,
+       "base_pct_pos": 0.57848,
+       "t": 2.48687,
+       "q": 0.14691,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "sí"
+      },
+      "60": {
+       "n": 2591,
+       "n_periodos": 86,
+       "exceso_periodo": 0.02512,
+       "exceso_evento": 0.01615,
+       "exceso_mediana": 0.01478,
+       "pct_pos": 0.65728,
+       "base_pct_pos": 0.62008,
+       "t": 2.33276,
+       "q": 0.18876,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "sí"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 153,
+      "desc_exceso_periodo": 0.02135,
+      "desc_t": 0.55455,
+      "conf_n": 99,
+      "conf_exceso_periodo": -0.02604,
+      "conf_t": -0.91095,
+      "mismo_signo": false
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 258,
+       "n_periodos": 101,
+       "exceso_periodo": 0.00616,
+       "exceso_evento": -0.00601,
+       "exceso_mediana": -0.00092,
+       "pct_pos": 0.53101,
+       "base_pct_pos": 0.48686,
+       "t": 0.53992,
+       "q": 0.83358,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "10": {
+       "n": 258,
+       "n_periodos": 53,
+       "exceso_periodo": 0.00423,
+       "exceso_evento": -0.01204,
+       "exceso_mediana": -0.01438,
+       "pct_pos": 0.53101,
+       "base_pct_pos": 0.48703,
+       "t": 0.23682,
+       "q": 0.96677,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "20": {
+       "n": 252,
+       "n_periodos": 53,
+       "exceso_periodo": 0.00257,
+       "exceso_evento": -0.0197,
+       "exceso_mediana": -0.03002,
+       "pct_pos": 0.53968,
+       "base_pct_pos": 0.47533,
+       "t": 0.09949,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "60": {
+       "n": 246,
+       "n_periodos": 28,
+       "exceso_periodo": 0.01394,
+       "exceso_evento": -0.06909,
+       "exceso_mediana": -0.17281,
+       "pct_pos": 0.52846,
+       "base_pct_pos": 0.48431,
+       "t": 0.1549,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      }
+     }
+    }
+   }
+  },
+  "P11": {
+   "nombre": "RSI14 > 70 (1er día)",
+   "definicion": "RSI de 14 por encima de 70.",
+   "regla_exacta": "RSI14_t > 70 (RSI de Wilder)",
+   "cuenta_como_evento": "primer día de cada racha sobre 70",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "dudoso",
+     "clasificacion_20d": {
+      "desc_n": 3293,
+      "desc_exceso_periodo": -0.00522,
+      "desc_t": -1.36773,
+      "conf_n": 2562,
+      "conf_exceso_periodo": -0.00881,
+      "conf_t": -2.03987,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": true,
+     "plazos": {
+      "5": {
+       "n": 5875,
+       "n_periodos": 977,
+       "exceso_periodo": -0.00233,
+       "exceso_evento": -0.00081,
+       "exceso_mediana": -0.00065,
+       "pct_pos": 0.54349,
+       "base_pct_pos": 0.55152,
+       "t": -2.58465,
+       "q": 0.13291,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 5873,
+       "n_periodos": 258,
+       "exceso_periodo": -0.00531,
+       "exceso_evento": -0.00021,
+       "exceso_mediana": -0.00095,
+       "pct_pos": 0.56428,
+       "base_pct_pos": 0.56855,
+       "t": -3.00567,
+       "q": 0.08387,
+       "filtro_q_mitades": true,
+       "sostiene_etf": "sí",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 5855,
+       "n_periodos": 257,
+       "exceso_periodo": -0.00667,
+       "exceso_evento": -0.00099,
+       "exceso_mediana": -0.00028,
+       "pct_pos": 0.59231,
+       "base_pct_pos": 0.5883,
+       "t": -2.33039,
+       "q": 0.18876,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 5810,
+       "n_periodos": 86,
+       "exceso_periodo": -0.01861,
+       "exceso_evento": -0.00883,
+       "exceso_mediana": -0.00926,
+       "pct_pos": 0.62685,
+       "base_pct_pos": 0.63536,
+       "t": -2.57541,
+       "q": 0.1409,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 228,
+      "desc_exceso_periodo": -0.00858,
+      "desc_t": -0.23764,
+      "conf_n": 172,
+      "conf_exceso_periodo": -0.02306,
+      "conf_t": -0.6631,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 400,
+       "n_periodos": 169,
+       "exceso_periodo": 0.01194,
+       "exceso_evento": 0.04016,
+       "exceso_mediana": 0.00435,
+       "pct_pos": 0.555,
+       "base_pct_pos": 0.49525,
+       "t": 1.35817,
+       "q": 0.51837,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "10": {
+       "n": 400,
+       "n_periodos": 71,
+       "exceso_periodo": -0.00708,
+       "exceso_evento": 0.04222,
+       "exceso_mediana": -0.00259,
+       "pct_pos": 0.555,
+       "base_pct_pos": 0.49774,
+       "t": -0.53221,
+       "q": 0.83361,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 400,
+       "n_periodos": 71,
+       "exceso_periodo": -0.0149,
+       "exceso_evento": 0.07465,
+       "exceso_mediana": -0.01202,
+       "pct_pos": 0.5575,
+       "base_pct_pos": 0.48928,
+       "t": -0.59077,
+       "q": 0.80565,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 400,
+       "n_periodos": 35,
+       "exceso_periodo": -0.15057,
+       "exceso_evento": 0.06239,
+       "exceso_mediana": -0.14629,
+       "pct_pos": 0.5075,
+       "base_pct_pos": 0.50134,
+       "t": -1.80296,
+       "q": 0.3507,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     }
+    }
+   }
+  },
+  "P12": {
+   "nombre": "Nuevo máximo de 1 año",
+   "definicion": "Nuevo máximo de 1 año (cierre).",
+   "regla_exacta": "c_t > máx(c_{t-A} … c_{t-1})",
+   "cuenta_como_evento": "primer día de cada racha de nuevos máximos",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "dudoso",
+     "clasificacion_20d": {
+      "desc_n": 5509,
+      "desc_exceso_periodo": -0.00754,
+      "desc_t": -2.02252,
+      "conf_n": 4128,
+      "conf_exceso_periodo": -0.00672,
+      "conf_t": -1.44336,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": true,
+     "plazos": {
+      "5": {
+       "n": 9663,
+       "n_periodos": 981,
+       "exceso_periodo": -0.00162,
+       "exceso_evento": -0.00091,
+       "exceso_mediana": -0.00044,
+       "pct_pos": 0.54942,
+       "base_pct_pos": 0.55708,
+       "t": -1.91355,
+       "q": 0.33073,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 9660,
+       "n_periodos": 246,
+       "exceso_periodo": -0.00596,
+       "exceso_evento": -0.00172,
+       "exceso_mediana": -0.00066,
+       "pct_pos": 0.56884,
+       "base_pct_pos": 0.57579,
+       "t": -3.38609,
+       "q": 0.03963,
+       "filtro_q_mitades": true,
+       "sostiene_etf": "sí",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 9637,
+       "n_periodos": 245,
+       "exceso_periodo": -0.00719,
+       "exceso_evento": -0.00337,
+       "exceso_mediana": -0.00144,
+       "pct_pos": 0.59199,
+       "base_pct_pos": 0.59834,
+       "t": -2.46776,
+       "q": 0.14691,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 9584,
+       "n_periodos": 83,
+       "exceso_periodo": -0.02227,
+       "exceso_evento": -0.0113,
+       "exceso_mediana": -0.00975,
+       "pct_pos": 0.62813,
+       "base_pct_pos": 0.64935,
+       "t": -2.68464,
+       "q": 0.13291,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 133,
+      "desc_exceso_periodo": 0.06233,
+      "desc_t": 1.20115,
+      "conf_n": 116,
+      "conf_exceso_periodo": -0.03421,
+      "conf_t": -0.93361,
+      "mismo_signo": false
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 249,
+       "n_periodos": 99,
+       "exceso_periodo": 0.01486,
+       "exceso_evento": 0.04132,
+       "exceso_mediana": 0.01214,
+       "pct_pos": 0.57831,
+       "base_pct_pos": 0.50142,
+       "t": 1.52982,
+       "q": 0.46542,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "10": {
+       "n": 249,
+       "n_periodos": 36,
+       "exceso_periodo": 0.01394,
+       "exceso_evento": 0.07345,
+       "exceso_mediana": -0.00081,
+       "pct_pos": 0.56627,
+       "base_pct_pos": 0.50585,
+       "t": 0.7019,
+       "q": 0.77383,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "20": {
+       "n": 249,
+       "n_periodos": 36,
+       "exceso_periodo": 0.01406,
+       "exceso_evento": 0.10956,
+       "exceso_mediana": 0.00067,
+       "pct_pos": 0.56627,
+       "base_pct_pos": 0.49926,
+       "t": 0.43463,
+       "q": 0.87251,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "60": {
+       "n": 249,
+       "n_periodos": 17,
+       "exceso_periodo": 0.00173,
+       "exceso_evento": 0.3057,
+       "exceso_mediana": -0.08726,
+       "pct_pos": 0.54618,
+       "base_pct_pos": 0.51091,
+       "t": 0.01177,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no"
+      }
+     }
+    }
+   }
+  },
+  "P13": {
+   "nombre": "Nuevo mínimo de 1 año",
+   "definicion": "Nuevo mínimo de 1 año (cierre).",
+   "regla_exacta": "c_t < mín(c_{t-A} … c_{t-1})",
+   "cuenta_como_evento": "primer día de cada racha de nuevos mínimos",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "dudoso",
+     "estado_lectura_simetrica_info": "dudoso",
+     "clasificacion_20d": {
+      "desc_n": 861,
+      "desc_exceso_periodo": 0.01676,
+      "desc_t": 1.6024,
+      "conf_n": 925,
+      "conf_exceso_periodo": 0.0205,
+      "conf_t": 1.5098,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 1814,
+       "n_periodos": 486,
+       "exceso_periodo": 0.00177,
+       "exceso_evento": 0.00578,
+       "exceso_mediana": 0.00578,
+       "pct_pos": 0.57663,
+       "base_pct_pos": 0.54182,
+       "t": 0.63254,
+       "q": 0.79933,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no"
+      },
+      "10": {
+       "n": 1798,
+       "n_periodos": 176,
+       "exceso_periodo": 0.01457,
+       "exceso_evento": 0.0053,
+       "exceso_mediana": 0.00949,
+       "pct_pos": 0.58176,
+       "base_pct_pos": 0.55684,
+       "t": 2.88613,
+       "q": 0.10539,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "sí"
+      },
+      "20": {
+       "n": 1786,
+       "n_periodos": 175,
+       "exceso_periodo": 0.0186,
+       "exceso_evento": 0.01262,
+       "exceso_mediana": 0.01609,
+       "pct_pos": 0.61926,
+       "base_pct_pos": 0.5717,
+       "t": 2.18547,
+       "q": 0.21737,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "sí"
+      },
+      "60": {
+       "n": 1761,
+       "n_periodos": 71,
+       "exceso_periodo": 0.04761,
+       "exceso_evento": 0.03096,
+       "exceso_mediana": 0.0188,
+       "pct_pos": 0.63203,
+       "base_pct_pos": 0.60984,
+       "t": 2.64225,
+       "q": 0.13291,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "sí"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 66,
+      "desc_exceso_periodo": 0.02294,
+      "desc_t": 0.57252,
+      "conf_n": 78,
+      "conf_exceso_periodo": -0.01739,
+      "conf_t": -0.41144,
+      "mismo_signo": false
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 150,
+       "n_periodos": 66,
+       "exceso_periodo": -0.0033,
+       "exceso_evento": -0.01036,
+       "exceso_mediana": -0.00509,
+       "pct_pos": 0.53333,
+       "base_pct_pos": 0.48222,
+       "t": -0.27385,
+       "q": 0.96379,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 146,
+       "n_periodos": 31,
+       "exceso_periodo": 0.00147,
+       "exceso_evento": 0.00227,
+       "exceso_mediana": -0.0022,
+       "pct_pos": 0.60959,
+       "base_pct_pos": 0.48171,
+       "t": 0.08249,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no"
+      },
+      "20": {
+       "n": 144,
+       "n_periodos": 31,
+       "exceso_periodo": 0.00082,
+       "exceso_evento": -0.00722,
+       "exceso_mediana": -0.0142,
+       "pct_pos": 0.55556,
+       "base_pct_pos": 0.46819,
+       "t": 0.02818,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no"
+      },
+      "60": {
+       "n": 143,
+       "n_periodos": 16,
+       "exceso_periodo": -0.01396,
+       "exceso_evento": -0.07177,
+       "exceso_mediana": -0.07897,
+       "pct_pos": 0.6014,
+       "base_pct_pos": 0.47657,
+       "t": -0.27072,
+       "q": 0.96379,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     }
+    }
+   }
+  },
+  "P14": {
+   "nombre": "1ª caída > 20% desde máx. 1 año",
+   "definicion": "Primera vez que cae más de 20% desde su máximo de 1 año.",
+   "regla_exacta": "c_t / máx(c_{t-A+1} … c_t) - 1 < -0,20, con el episodio 'armado'",
+   "cuenta_como_evento": "una vez por episodio; se rearma recién cuando el cierre hace un nuevo máximo de 1 año",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 204,
+      "desc_exceso_periodo": -0.00843,
+      "desc_t": -0.67888,
+      "conf_n": 259,
+      "conf_exceso_periodo": -0.0125,
+      "conf_t": -0.95795,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 467,
+       "n_periodos": 247,
+       "exceso_periodo": 0.00254,
+       "exceso_evento": -0.00289,
+       "exceso_mediana": 0.00453,
+       "pct_pos": 0.55889,
+       "base_pct_pos": 0.54268,
+       "t": 0.5761,
+       "q": 0.80565,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no"
+      },
+      "10": {
+       "n": 465,
+       "n_periodos": 138,
+       "exceso_periodo": -0.00048,
+       "exceso_evento": -0.00682,
+       "exceso_mediana": 0.00068,
+       "pct_pos": 0.55269,
+       "base_pct_pos": 0.55739,
+       "t": -0.06787,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 463,
+       "n_periodos": 137,
+       "exceso_periodo": -0.01057,
+       "exceso_evento": -0.0025,
+       "exceso_mediana": 0.0031,
+       "pct_pos": 0.5594,
+       "base_pct_pos": 0.57442,
+       "t": -1.17307,
+       "q": 0.547,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "no (signo opuesto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 458,
+       "n_periodos": 74,
+       "exceso_periodo": 0.02385,
+       "exceso_evento": 0.01448,
+       "exceso_mediana": 0.03281,
+       "pct_pos": 0.65939,
+       "base_pct_pos": 0.61682,
+       "t": 1.4054,
+       "q": 0.51837,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "sí"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 40,
+      "desc_exceso_periodo": 0.18564,
+      "desc_t": 1.55118,
+      "conf_n": 25,
+      "conf_exceso_periodo": -0.01432,
+      "conf_t": -0.51017,
+      "mismo_signo": false
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 65,
+       "n_periodos": 48,
+       "exceso_periodo": 0.03493,
+       "exceso_evento": 0.01707,
+       "exceso_mediana": 0.02112,
+       "pct_pos": 0.64615,
+       "base_pct_pos": 0.48914,
+       "t": 1.36006,
+       "q": 0.51837,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "10": {
+       "n": 65,
+       "n_periodos": 31,
+       "exceso_periodo": 0.05109,
+       "exceso_evento": 0.04236,
+       "exceso_mediana": -0.01112,
+       "pct_pos": 0.53846,
+       "base_pct_pos": 0.48996,
+       "t": 1.26356,
+       "q": 0.547,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "20": {
+       "n": 65,
+       "n_periodos": 31,
+       "exceso_periodo": 0.10179,
+       "exceso_evento": 0.10775,
+       "exceso_mediana": -0.01888,
+       "pct_pos": 0.58462,
+       "base_pct_pos": 0.48083,
+       "t": 1.41571,
+       "q": 0.51837,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "60": {
+       "n": 65,
+       "n_periodos": 17,
+       "exceso_periodo": 0.32595,
+       "exceso_evento": 0.32474,
+       "exceso_mediana": -0.12996,
+       "pct_pos": 0.50769,
+       "base_pct_pos": 0.4896,
+       "t": 0.99403,
+       "q": 0.64653,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      }
+     }
+    }
+   }
+  },
+  "P15": {
+   "nombre": "Tras P14, 1er cierre > media 20",
+   "definicion": "Después de un P14, la primera vez que cierra arriba de la media de 20.",
+   "regla_exacta": "c_t > SMA20_t, en un día posterior al P14 y antes de un nuevo máximo de 1 año",
+   "cuenta_como_evento": "una vez por episodio de P14",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 204,
+      "desc_exceso_periodo": -0.00604,
+      "desc_t": -0.50626,
+      "conf_n": 255,
+      "conf_exceso_periodo": -0.01365,
+      "conf_t": -1.12511,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 461,
+       "n_periodos": 239,
+       "exceso_periodo": -0.00552,
+       "exceso_evento": -0.00477,
+       "exceso_mediana": -0.00234,
+       "pct_pos": 0.5141,
+       "base_pct_pos": 0.54271,
+       "t": -1.42132,
+       "q": 0.51837,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "no (signo opuesto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 460,
+       "n_periodos": 145,
+       "exceso_periodo": -0.00948,
+       "exceso_evento": -0.00622,
+       "exceso_mediana": 0.0014,
+       "pct_pos": 0.54565,
+       "base_pct_pos": 0.55754,
+       "t": -1.16706,
+       "q": 0.547,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 459,
+       "n_periodos": 144,
+       "exceso_periodo": -0.0099,
+       "exceso_evento": -0.00536,
+       "exceso_mediana": -0.0022,
+       "pct_pos": 0.56427,
+       "base_pct_pos": 0.57464,
+       "t": -1.16645,
+       "q": 0.547,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 457,
+       "n_periodos": 79,
+       "exceso_periodo": 0.02632,
+       "exceso_evento": 0.0031,
+       "exceso_mediana": 0.00186,
+       "pct_pos": 0.6302,
+       "base_pct_pos": 0.61677,
+       "t": 1.39018,
+       "q": 0.51837,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "no (signo opuesto)",
+       "supera_costos": "sí"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 40,
+      "desc_exceso_periodo": 0.27417,
+      "desc_t": 1.45721,
+      "conf_n": 25,
+      "conf_exceso_periodo": -0.09586,
+      "conf_t": -2.73774,
+      "mismo_signo": false
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 65,
+       "n_periodos": 44,
+       "exceso_periodo": 0.01564,
+       "exceso_evento": 0.00456,
+       "exceso_mediana": -0.01016,
+       "pct_pos": 0.49231,
+       "base_pct_pos": 0.48914,
+       "t": 0.68921,
+       "q": 0.77383,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "10": {
+       "n": 65,
+       "n_periodos": 31,
+       "exceso_periodo": 0.0101,
+       "exceso_evento": 0.01402,
+       "exceso_mediana": -0.05202,
+       "pct_pos": 0.32308,
+       "base_pct_pos": 0.48996,
+       "t": 0.23954,
+       "q": 0.96677,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "20": {
+       "n": 65,
+       "n_periodos": 31,
+       "exceso_periodo": 0.119,
+       "exceso_evento": 0.07139,
+       "exceso_mediana": -0.06206,
+       "pct_pos": 0.46154,
+       "base_pct_pos": 0.48083,
+       "t": 1.04508,
+       "q": 0.62338,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "60": {
+       "n": 65,
+       "n_periodos": 17,
+       "exceso_periodo": 0.27695,
+       "exceso_evento": 0.24612,
+       "exceso_mediana": -0.18862,
+       "pct_pos": 0.44615,
+       "base_pct_pos": 0.4896,
+       "t": 0.93056,
+       "q": 0.65863,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      }
+     }
+    }
+   }
+  },
+  "P16": {
+   "nombre": "Volumen > 3x prom. 20, con suba",
+   "definicion": "Volumen mayor a 3 veces el promedio de 20 días, en un día de suba.",
+   "regla_exacta": "v_t > 3 × promedio(v_{t-20} … v_{t-1}) y r_t > 0",
+   "cuenta_como_evento": "primer día de cada racha en que se cumple",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 774,
+      "desc_exceso_periodo": -0.00314,
+      "desc_t": -0.58747,
+      "conf_n": 453,
+      "conf_exceso_periodo": -0.00964,
+      "conf_t": -1.02567,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 1227,
+       "n_periodos": 711,
+       "exceso_periodo": 5e-05,
+       "exceso_evento": 0.00096,
+       "exceso_mediana": -0.00145,
+       "pct_pos": 0.52975,
+       "base_pct_pos": 0.53842,
+       "t": 0.01992,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no"
+      },
+      "10": {
+       "n": 1227,
+       "n_periodos": 254,
+       "exceso_periodo": -0.00361,
+       "exceso_evento": 0.00045,
+       "exceso_mediana": -0.00171,
+       "pct_pos": 0.56235,
+       "base_pct_pos": 0.55468,
+       "t": -1.02266,
+       "q": 0.62338,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "no (signo opuesto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 1227,
+       "n_periodos": 254,
+       "exceso_periodo": -0.00578,
+       "exceso_evento": -0.00136,
+       "exceso_mediana": -0.00055,
+       "pct_pos": 0.58843,
+       "base_pct_pos": 0.57025,
+       "t": -1.16573,
+       "q": 0.547,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "no (signo opuesto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 1220,
+       "n_periodos": 87,
+       "exceso_periodo": -0.01658,
+       "exceso_evento": -0.0072,
+       "exceso_mediana": -0.01554,
+       "pct_pos": 0.60246,
+       "base_pct_pos": 0.61091,
+       "t": -1.40515,
+       "q": 0.51837,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "no (signo opuesto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 114,
+      "desc_exceso_periodo": 0.05268,
+      "desc_t": 0.80859,
+      "conf_n": 94,
+      "conf_exceso_periodo": -0.00889,
+      "conf_t": -0.19678,
+      "mismo_signo": false
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 208,
+       "n_periodos": 112,
+       "exceso_periodo": 0.03345,
+       "exceso_evento": 0.05649,
+       "exceso_mediana": 0.00381,
+       "pct_pos": 0.55288,
+       "base_pct_pos": 0.48127,
+       "t": 1.27167,
+       "q": 0.547,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "10": {
+       "n": 208,
+       "n_periodos": 75,
+       "exceso_periodo": 0.03154,
+       "exceso_evento": 0.06578,
+       "exceso_mediana": 0.00126,
+       "pct_pos": 0.58173,
+       "base_pct_pos": 0.4792,
+       "t": 1.38335,
+       "q": 0.51837,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "20": {
+       "n": 208,
+       "n_periodos": 75,
+       "exceso_periodo": 0.02887,
+       "exceso_evento": 0.11138,
+       "exceso_mediana": -0.00949,
+       "pct_pos": 0.56731,
+       "base_pct_pos": 0.46728,
+       "t": 0.66344,
+       "q": 0.77992,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "60": {
+       "n": 208,
+       "n_periodos": 34,
+       "exceso_periodo": -0.04674,
+       "exceso_evento": 0.12614,
+       "exceso_mediana": -0.18774,
+       "pct_pos": 0.52885,
+       "base_pct_pos": 0.47922,
+       "t": -0.41867,
+       "q": 0.87978,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     }
+    }
+   }
+  },
+  "P17": {
+   "nombre": "Volumen > 3x prom. 20, con baja",
+   "definicion": "Volumen mayor a 3 veces el promedio de 20 días, en un día de baja.",
+   "regla_exacta": "v_t > 3 × promedio(v_{t-20} … v_{t-1}) y r_t < 0",
+   "cuenta_como_evento": "primer día de cada racha en que se cumple",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 743,
+      "desc_exceso_periodo": -0.00204,
+      "desc_t": -0.38713,
+      "conf_n": 540,
+      "conf_exceso_periodo": -0.01016,
+      "conf_t": -1.30526,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 1296,
+       "n_periodos": 691,
+       "exceso_periodo": -0.0029,
+       "exceso_evento": -0.00351,
+       "exceso_mediana": -0.00372,
+       "pct_pos": 0.50926,
+       "base_pct_pos": 0.54305,
+       "t": -1.34396,
+       "q": 0.51837,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "no (signo opuesto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 1295,
+       "n_periodos": 257,
+       "exceso_periodo": -0.00314,
+       "exceso_evento": -0.00859,
+       "exceso_mediana": -0.00663,
+       "pct_pos": 0.49961,
+       "base_pct_pos": 0.55956,
+       "t": -0.92557,
+       "q": 0.65221,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 1283,
+       "n_periodos": 256,
+       "exceso_periodo": -0.00537,
+       "exceso_evento": -0.00638,
+       "exceso_mediana": -0.00659,
+       "pct_pos": 0.54871,
+       "base_pct_pos": 0.57628,
+       "t": -1.20638,
+       "q": 0.547,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 1268,
+       "n_periodos": 87,
+       "exceso_periodo": 0.00024,
+       "exceso_evento": 0.00248,
+       "exceso_mediana": 0.00038,
+       "pct_pos": 0.62855,
+       "base_pct_pos": 0.61872,
+       "t": 0.02131,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "no (signo opuesto)",
+       "supera_costos": "no"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 90,
+      "desc_exceso_periodo": -0.03473,
+      "desc_t": -0.99722,
+      "conf_n": 73,
+      "conf_exceso_periodo": -0.00549,
+      "conf_t": -0.1032,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 164,
+       "n_periodos": 73,
+       "exceso_periodo": -0.01266,
+       "exceso_evento": -0.01633,
+       "exceso_mediana": -0.01814,
+       "pct_pos": 0.45122,
+       "base_pct_pos": 0.48769,
+       "t": -0.83489,
+       "q": 0.69496,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 164,
+       "n_periodos": 60,
+       "exceso_periodo": 0.003,
+       "exceso_evento": -0.00176,
+       "exceso_mediana": -0.01799,
+       "pct_pos": 0.4878,
+       "base_pct_pos": 0.48805,
+       "t": 0.13321,
+       "q": 0.99075,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "sí"
+      },
+      "20": {
+       "n": 163,
+       "n_periodos": 59,
+       "exceso_periodo": -0.02283,
+       "exceso_evento": -0.0191,
+       "exceso_mediana": -0.04,
+       "pct_pos": 0.5092,
+       "base_pct_pos": 0.47662,
+       "t": -0.76899,
+       "q": 0.74515,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 162,
+       "n_periodos": 32,
+       "exceso_periodo": -0.03517,
+       "exceso_evento": -0.13339,
+       "exceso_mediana": -0.2186,
+       "pct_pos": 0.4321,
+       "base_pct_pos": 0.48932,
+       "t": -0.49103,
+       "q": 0.8571,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     }
+    }
+   }
+  },
+  "P18": {
+   "nombre": "Compresión: rango 20d mínimo del año",
+   "definicion": "Compresión: el rango de los últimos 20 días es el más chico del último año.",
+   "regla_exacta": "R_t = (máx(high, 20) - mín(low, 20)) / c_t ; R_t ≤ mín(R_{t-A+1} … R_t)",
+   "cuenta_como_evento": "primer día de cada racha en que se cumple",
+   "grupos": {
+    "acciones": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "descartado",
+     "clasificacion_20d": {
+      "desc_n": 951,
+      "desc_exceso_periodo": -0.00397,
+      "desc_t": -0.68777,
+      "conf_n": 668,
+      "conf_exceso_periodo": -0.00189,
+      "conf_t": -0.24291,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 1619,
+       "n_periodos": 528,
+       "exceso_periodo": -0.00184,
+       "exceso_evento": -0.00083,
+       "exceso_mediana": -0.00075,
+       "pct_pos": 0.53181,
+       "base_pct_pos": 0.55,
+       "t": -1.1366,
+       "q": 0.55903,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 1619,
+       "n_periodos": 191,
+       "exceso_periodo": -0.00248,
+       "exceso_evento": -0.00163,
+       "exceso_mediana": -0.00111,
+       "pct_pos": 0.5559,
+       "base_pct_pos": 0.56686,
+       "t": -0.8458,
+       "q": 0.69496,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 1619,
+       "n_periodos": 191,
+       "exceso_periodo": -0.00318,
+       "exceso_evento": -0.00045,
+       "exceso_mediana": -0.00124,
+       "pct_pos": 0.58678,
+       "base_pct_pos": 0.58608,
+       "t": -0.68576,
+       "q": 0.77383,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "sí",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 1606,
+       "n_periodos": 74,
+       "exceso_periodo": -0.01088,
+       "exceso_evento": 0.00073,
+       "exceso_mediana": -0.00253,
+       "pct_pos": 0.63263,
+       "base_pct_pos": 0.63352,
+       "t": -0.93258,
+       "q": 0.65221,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "débil (mismo signo, t bajo 1,5)",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     },
+     "estado_oficial_solo_etf": "descartado"
+    },
+    "cripto": {
+     "estado_oficial": "descartado",
+     "estado_lectura_simetrica_info": "dudoso",
+     "clasificacion_20d": {
+      "desc_n": 55,
+      "desc_exceso_periodo": -0.08599,
+      "desc_t": -2.64706,
+      "conf_n": 67,
+      "conf_exceso_periodo": -0.02807,
+      "conf_t": -0.8708,
+      "mismo_signo": true
+     },
+     "pasa_filtro_q_mitades_algun_plazo": false,
+     "plazos": {
+      "5": {
+       "n": 122,
+       "n_periodos": 63,
+       "exceso_periodo": -0.00365,
+       "exceso_evento": -0.00522,
+       "exceso_mediana": -0.01694,
+       "pct_pos": 0.45902,
+       "base_pct_pos": 0.49168,
+       "t": -0.39684,
+       "q": 0.89081,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "10": {
+       "n": 122,
+       "n_periodos": 37,
+       "exceso_periodo": -0.0389,
+       "exceso_evento": -0.01989,
+       "exceso_mediana": -0.02749,
+       "pct_pos": 0.47541,
+       "base_pct_pos": 0.49278,
+       "t": -2.06852,
+       "q": 0.28694,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "20": {
+       "n": 122,
+       "n_periodos": 37,
+       "exceso_periodo": -0.05468,
+       "exceso_evento": -0.03353,
+       "exceso_mediana": -0.05107,
+       "pct_pos": 0.46721,
+       "base_pct_pos": 0.48437,
+       "t": -2.36398,
+       "q": 0.18876,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      },
+      "60": {
+       "n": 122,
+       "n_periodos": 24,
+       "exceso_periodo": -0.07283,
+       "exceso_evento": -0.15027,
+       "exceso_mediana": -0.16539,
+       "pct_pos": 0.5,
+       "base_pct_pos": 0.49738,
+       "t": -1.09297,
+       "q": 0.6141,
+       "filtro_q_mitades": false,
+       "sostiene_etf": "n/a (cripto)",
+       "supera_costos": "no (exceso ≤ 0)"
+      }
+     }
+    }
+   }
+  }
+ }
+}

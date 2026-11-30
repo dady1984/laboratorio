@@ -1,0 +1,2 @@
+# /etc/sudoers.d/laboratorio  (permite /reiniciar desde Telegram sin contraseña)
+david ALL=(root) NOPASSWD: /usr/bin/systemctl restart laboratorio-bot, /usr/bin/systemctl reboot

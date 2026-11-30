@@ -1,0 +1,11 @@
+[Unit]
+Description=Laboratorio: corrida diaria a las 21:30 (hora argentina)
+
+[Timer]
+OnCalendar=*-*-* 21:30:00 America/Argentina/Buenos_Aires
+# si la Pi estaba apagada a las 21:30, corre apenas vuelve
+Persistent=true
+Unit=laboratorio-diario.service
+
+[Install]
+WantedBy=timers.target

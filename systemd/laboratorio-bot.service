@@ -1,0 +1,14 @@
+[Unit]
+Description=Laboratorio: bot de Telegram (/hoy /libro /registro /probar ...)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=david
+WorkingDirectory=/home/david/laboratorio
+ExecStart=/home/david/laboratorio/.venv/bin/python sistema/bot.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

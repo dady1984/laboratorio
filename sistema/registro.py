@@ -1,0 +1,194 @@
+"""Registro hacia adelante: detección del día, expectativas del libro, entrada en t+1 y verificación a 5/10/20/60.
+
+Archivos en ~/laboratorio/registro/ (fuera de git):
+  eventos.csv          una fila por evento (fecha, activo, grupo, patrón) con lo que espera el libro y lo que pasó
+  estado.json          último día procesado por activo (para no repetir y para ponerse al día si la Pi estuvo apagada)
+  historia.json        % de aciertos de signo que tuvo cada patrón en la investigación (cache de eventos.parquet)
+  dias/AAAA-MM-DD.json resumen de cada corrida (lo que muestra /hoy)
+  semanal/AAAA-MM-DD.txt informe semanal enviado
+"""
+import os
+
+import numpy as np
+import pandas as pd
+
+from comun import (ANIO, AVISAN, CODIGOS, INFORME_BASE, LIBRO_JSON, NOMBRES, PLAZOS, REGISTRO,
+                   UMBRAL_MUCHAS, detectar, guardar_json, leer_json)
+
+EVENTOS = os.path.join(REGISTRO, "eventos.csv")
+ESTADO = os.path.join(REGISTRO, "estado.json")
+HISTORIA = os.path.join(REGISTRO, "historia.json")
+
+COLS_FECHA = ["fecha_senal", "fecha_entrada"] + [f"fecha_salida_{h}" for h in PLAZOS]
+
+
+# ---------------------------------------------------------------- libro y bases (congelados en la investigación)
+_libro = None
+_bases = {}
+
+
+def libro():
+    global _libro
+    if _libro is None:
+        _libro = leer_json(LIBRO_JSON)
+    return _libro
+
+
+def esperado(grupo, patron):
+    """Lo que promete el libro para (grupo, patrón): estado oficial y, por plazo, exceso por período,
+    % de veces que subió vs lo normal, si se sostiene en ETFs y el signo esperado."""
+    g = libro()["patrones"][patron]["grupos"][grupo]
+    hist = historia()
+    out = {"estado_oficial": g["estado_oficial"], "plazos": {}}
+    for h in PLAZOS:
+        x = g["plazos"].get(str(h), {})
+        exc = x.get("exceso_periodo")
+        out["plazos"][h] = {
+            "exceso_periodo": exc, "pct_pos": x.get("pct_pos"), "base_pct_pos": x.get("base_pct_pos"),
+            "sostiene_etf": x.get("sostiene_etf", "—"), "n_hist": x.get("n"),
+            "signo": 0 if exc is None else int(np.sign(exc)),
+            "hist_acierto": hist.get(f"{grupo}|{patron}|{h}")}
+    return out
+
+
+def base_media(grupo, tk, df=None):
+    """Retorno medio a h ruedas comprando cualquier día (la misma base que usó la investigación)."""
+    clave = f"{grupo}/{tk}"
+    if clave not in _bases:
+        b = leer_json(os.path.join(INFORME_BASE, "cache", f"{grupo}_{tk}_base.json"))
+        if b:
+            _bases[clave] = {int(x["plazo"]): x["media"] for x in b["base"]}
+        elif df is not None:                     # activo sin base guardada: se calcula con la serie
+            c = df["close"]
+            _bases[clave] = {h: float((c.shift(-h) / c - 1).dropna().mean()) for h in PLAZOS}
+        else:
+            return {}
+    return _bases[clave]
+
+
+def historia():
+    """% de eventos históricos cuyo exceso tuvo el signo del exceso por período del libro (lo que 'prometía' la historia)."""
+    h = leer_json(HISTORIA)
+    if h:
+        return h
+    ev = pd.read_parquet(os.path.join(INFORME_BASE, "eventos.parquet"))
+    lib = leer_json(LIBRO_JSON)
+    h = {}
+    for (grupo, patron), g in ev.groupby(["grupo", "patron"]):
+        for p in PLAZOS:
+            exc = lib["patrones"][patron]["grupos"][grupo]["plazos"].get(str(p), {}).get("exceso_periodo")
+            s = g[f"exc_{p}"].dropna()
+            if exc is None or not len(s) or exc == 0:
+                continue
+            h[f"{grupo}|{patron}|{p}"] = round(float((np.sign(s) == np.sign(exc)).mean()), 4)
+    guardar_json(HISTORIA, h)
+    return h
+
+
+# ---------------------------------------------------------------- detección
+def detectar_desde(df, grupo, despues_de):
+    """Eventos (fecha, patrón) con fecha > despues_de. Usa detectar() de investigacion/patrones.py sobre TODA la
+    historia, así la regla 'una vez por episodio' (inicio de racha, episodios de P14/P15) es idéntica."""
+    s = detectar(df, ANIO[grupo])
+    if despues_de is not None:
+        s = s[s.index > pd.Timestamp(despues_de)]
+    out = []
+    for fecha, fila in s.iterrows():
+        for cod in CODIGOS:
+            if fila[cod]:
+                out.append((fecha, cod))
+    return out
+
+
+# ---------------------------------------------------------------- registro
+def leer_eventos():
+    if not os.path.exists(EVENTOS):
+        return pd.DataFrame(columns=["id"])
+    ev = pd.read_csv(EVENTOS, dtype={"id": str, "activo": str})
+    for c in COLS_FECHA:
+        if c in ev:
+            ev[c] = pd.to_datetime(ev[c])
+    return ev
+
+
+def guardar_eventos(ev):
+    os.makedirs(REGISTRO, exist_ok=True)
+    ev = ev.sort_values(["fecha_senal", "grupo", "activo", "patron"])
+    ev.to_csv(EVENTOS + ".tmp", index=False, date_format="%Y-%m-%d", float_format="%.6g")
+    os.replace(EVENTOS + ".tmp", EVENTOS)
+
+
+def fila_evento(fecha, grupo, tk, patron, df):
+    e = esperado(grupo, patron)
+    b = base_media(grupo, tk, df)
+    f = {"id": f"{fecha.date()}|{grupo}|{tk}|{patron}", "fecha_senal": fecha, "grupo": grupo, "activo": tk,
+         "patron": patron, "nombre": NOMBRES[patron], "avisa": grupo == "acciones" and patron in AVISAN,
+         "estado_oficial": e["estado_oficial"], "registrado": pd.Timestamp.now().isoformat(timespec="seconds"),
+         "fecha_entrada": pd.NaT, "precio_entrada": np.nan}
+    for h in PLAZOS:
+        x = e["plazos"][h]
+        f.update({f"esp_exc_{h}": x["exceso_periodo"], f"esp_pos_{h}": x["pct_pos"], f"base_pos_{h}": x["base_pct_pos"],
+                  f"etf_{h}": x["sostiene_etf"], f"signo_{h}": x["signo"], f"hist_acierto_{h}": x["hist_acierto"],
+                  f"base_media_{h}": b.get(h), f"fecha_salida_{h}": pd.NaT, f"ret_{h}": np.nan, f"exc_{h}": np.nan,
+                  f"acierto_{h}": np.nan, f"verificado_{h}": None})
+    return f
+
+
+def marcar_muchas(ev):
+    """Cuenta cuántos activos del grupo tuvieron el mismo patrón el mismo día."""
+    if ev.empty:
+        return ev
+    k = ev.groupby(["grupo", "patron", "fecha_senal"])["activo"].transform("count")
+    ev["n_mismo_dia"] = k.astype(int)
+    ev["muchas_senales"] = [n >= UMBRAL_MUCHAS[g] for n, g in zip(k, ev["grupo"])]
+    return ev
+
+
+def completar(ev, series, hoy):
+    """Completa entrada (cierre de t+1) y verifica plazos vencidos. Devuelve (ev, lista de verificaciones nuevas)."""
+    nuevas = []
+    hoy_s = str(pd.Timestamp(hoy).date())
+    for i, r in ev.iterrows():
+        df = series.get(f"{r['grupo']}/{r['activo']}")
+        if df is None:
+            continue
+        idx = df.index
+        pos = idx.searchsorted(r["fecha_senal"])
+        if pos >= len(idx) or idx[pos] != r["fecha_senal"]:
+            continue
+        c = df["close"].values
+        if pd.isna(r["fecha_entrada"]) and pos + 1 < len(idx):
+            ev.at[i, "fecha_entrada"] = idx[pos + 1]
+            ev.at[i, "precio_entrada"] = float(c[pos + 1])
+        for h in PLAZOS:
+            if pd.notna(r.get(f"ret_{h}")) or pos + 1 + h >= len(idx):
+                continue
+            ret = float(c[pos + 1 + h] / c[pos + 1] - 1)      # misma serie para entrada y salida (precios ajustados)
+            bm = r.get(f"base_media_{h}")
+            exc = ret - bm if pd.notna(bm) else np.nan
+            sg = r.get(f"signo_{h}")
+            acierto = float(np.sign(exc) == sg) if (pd.notna(exc) and sg) else np.nan
+            ev.at[i, f"fecha_salida_{h}"] = idx[pos + 1 + h]
+            ev.at[i, f"ret_{h}"] = ret
+            ev.at[i, f"exc_{h}"] = exc
+            ev.at[i, f"acierto_{h}"] = acierto
+            ev.at[i, f"verificado_{h}"] = hoy_s
+            nuevas.append({"id": r["id"], "plazo": h})
+    return ev, nuevas
+
+
+def acumulado(ev):
+    """Tabla por grupo/patrón/plazo: casos verificados, aciertos hacia adelante y lo que prometía la historia."""
+    filas = []
+    if ev.empty or "patron" not in ev:
+        return pd.DataFrame(filas)
+    for (grupo, patron), g in ev.groupby(["grupo", "patron"]):
+        for h in PLAZOS:
+            v = g[g[f"acierto_{h}"].notna()]
+            filas.append({"grupo": grupo, "patron": patron, "plazo": h, "eventos": len(g), "verificados": len(v),
+                          "aciertos": int(v[f"acierto_{h}"].sum()) if len(v) else 0,
+                          "pct_aciertos": float(v[f"acierto_{h}"].mean()) if len(v) else None,
+                          "pct_historia": g[f"hist_acierto_{h}"].dropna().iloc[0] if g[f"hist_acierto_{h}"].notna().any() else None,
+                          "exceso_real_medio": float(v[f"exc_{h}"].mean()) if len(v) else None,
+                          "exceso_libro": g[f"esp_exc_{h}"].dropna().iloc[0] if g[f"esp_exc_{h}"].notna().any() else None})
+    return pd.DataFrame(filas)

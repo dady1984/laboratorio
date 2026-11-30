@@ -1,0 +1,298 @@
+"""Corrida diaria del laboratorio (la lanza el timer de systemd a las 21:30, hora argentina).
+
+1. Actualiza precios (cripto: velas cerradas; acciones: solo si hubo rueda). Si un activo falla, se anota y se sigue.
+2. Detecta P1..P18 en los días cerrados nuevos de cada activo (si la Pi estuvo apagada, se pone al día),
+   con investigacion/patrones.py → detectar() sobre toda la historia (regla "una vez por episodio" idéntica).
+3. Registra cada evento con lo que espera el libro (5/10/20/60 ruedas). La entrada es el cierre de t+1.
+4. Verifica predicciones vencidas: retorno real, exceso contra la base del activo y si acertó el signo.
+5. Marca "día de muchas señales" (umbral fijo en comun.UMBRAL_MUCHAS).
+6. Manda mensaje solo si pasó algo relevante (ver comun.AVISAN). Los domingos, informe semanal.
+7. healthchecks: ping al terminar bien, /fail si falla (HC_URL en .env; vacío = desactivado).
+
+Uso:
+  diario.py                     corrida real
+  diario.py --prueba            corre el día actual SIN tocar el registro y manda el mensaje marcado PRUEBA
+  diario.py --prueba --domingo  además arma el informe semanal marcado PRUEBA
+  opciones: --sin-datos (no baja precios)  --sin-claude  --no-enviar (solo imprime)  --solo-semanal
+  diario.py --simular N         con LAB_REGISTRO=<carpeta> recorre los últimos N días como si corriera cada día
+"""
+import fcntl
+import os
+import sys
+import time
+import traceback
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+from comun import (AVISAN, GRUPOS, PLAZOS, REGISTRO, guardar_json, leer_json, log, ping_salud, telegram)
+import datos_diarios as D
+import mensajes as M
+import registro as R
+
+ARG = ZoneInfo("America/Buenos_Aires")
+DIAS = os.path.join(REGISTRO, "dias")
+SEMANAL = os.path.join(REGISTRO, "semanal")
+PRUEBAS = os.path.join(REGISTRO, "pruebas")
+ULTIMO = os.path.join(REGISTRO, "ultimo.json")
+
+
+def hoy_arg():
+    return pd.Timestamp(datetime.now(ARG).date())
+
+
+def cargar_series():
+    m = D.manifiesto()
+    out = {}
+    for grupo in GRUPOS:
+        for tk in sorted(m.get(grupo, {})):
+            try:
+                out[f"{grupo}/{tk}"] = D.cargar(grupo, tk)
+            except Exception as e:                                   # noqa: BLE001
+                log(f"no pude leer {grupo}/{tk}: {e}")
+    return out
+
+
+# ---------------------------------------------------------------- un día
+def paso(series, ev, estado, hoy, solo_ultimo=False):
+    """Detecta, registra y verifica. Devuelve (ev, estado, ids_nuevos, verificaciones).
+    solo_ultimo=True (modo prueba): toma solo el último día cerrado de cada activo, aunque ya esté registrado."""
+    filas, ids_dia = [], []
+    existentes = set(ev["id"]) if "id" in ev else set()
+    for clave, df in series.items():
+        grupo, tk = clave.split("/")
+        if len(df) < 2:
+            continue
+        ultimo = estado.get(clave)
+        desde = df.index[-2] if (solo_ultimo or ultimo is None) else pd.Timestamp(ultimo)
+        for fecha, cod in R.detectar_desde(df, grupo, desde):
+            f = R.fila_evento(fecha, grupo, tk, cod, df)
+            ids_dia.append(f["id"])
+            if f["id"] not in existentes:
+                filas.append(f)
+        estado[clave] = str(df.index[-1].date())
+    if filas:
+        nuevo = pd.DataFrame(filas)
+        ev = nuevo if ev.empty else pd.concat([ev, nuevo], ignore_index=True)
+    ev = R.marcar_muchas(ev.reset_index(drop=True))
+    ev, verifs = R.completar(ev, series, hoy)
+    return ev, estado, ids_dia, verifs
+
+
+def datos_del_dia(ev, ids, verifs, hoy, errores):
+    por_id = ev.set_index("id")
+    dia = por_id.loc[[i for i in ids if i in por_id.index]].reset_index() if ids else ev.iloc[0:0]
+    acc = dia[dia.grupo == "acciones"] if len(dia) else dia
+    compra = [M.evento_json(r) for _, r in acc.iterrows() if r["patron"] in M.COMPRA]
+    nocomp = [M.evento_json(r) for _, r in acc.iterrows() if r["patron"] in M.NO_COMPRAR]
+    vencidas, vencidas_avisan = [], []
+    for v in verifs:
+        r = por_id.loc[v["id"]].copy()
+        r["id"] = v["id"]
+        j = M.vencida_json(r, v["plazo"])
+        vencidas.append(j)
+        if r["grupo"] == "acciones" and r["patron"] in AVISAN:
+            vencidas_avisan.append(j)
+    muchas = []
+    if len(dia):
+        for (g, p, f), x in dia[dia.muchas_senales.astype(bool)].groupby(["grupo", "patron", "fecha_senal"]):
+            muchas.append({"grupo": g, "patron": p, "nombre": M.NOMBRES[p], "fecha": str(pd.Timestamp(f).date()),
+                           "activos": int(x.n_mismo_dia.iloc[0]), "umbral": M.UMBRAL_MUCHAS[g]})
+    otros = (dia[~dia.index.isin(acc[acc.patron.isin(AVISAN)].index)] if len(dia) else dia)
+    return {
+        "fecha": str(hoy.date()),
+        "candidatos_de_compra": compra,
+        "no_comprar_todavia": nocomp,
+        "predicciones_vencidas": vencidas_avisan,
+        "dias_de_muchas_senales": muchas,
+        "otros_eventos_registrados_sin_aviso": int(len(otros)),
+        "predicciones_vencidas_de_otros_patrones": len(vencidas) - len(vencidas_avisan),
+        "activos_con_error_de_datos": sorted(errores),
+        "aclaracion": M.AVISO_FIJO,
+        "como_leer": {"exceso_esperado": "cuánto más (o menos) que comprar ese activo un día cualquiera, según la historia",
+                      "entrada": "se compra al cierre del día siguiente a la señal; los plazos se cuentan en ruedas",
+                      "estado_oficial_libro": "regla fijada antes de ver los datos (prometedor / dudoso / descartado)"},
+        "_todas_las_vencidas": vencidas,
+    }
+
+
+def relevante(d):
+    return bool(d["candidatos_de_compra"] or d["no_comprar_todavia"] or d["predicciones_vencidas"])
+
+
+def para_claude(d):
+    return {k: v for k, v in d.items() if not k.startswith("_")}
+
+
+# ---------------------------------------------------------------- semana
+def domingo_pendiente(hoy, ultima_corrida):
+    """Fecha del domingo cuyo informe toca hoy, o None. El lunes solo si el domingo no hubo corrida
+    (Pi apagada) pero sí hubo corridas antes (en la primera corrida de todas no se manda un semanal vacío)."""
+    if hoy.day_of_week == 6:
+        dom = hoy
+    elif hoy.day_of_week == 0 and ultima_corrida and pd.Timestamp(ultima_corrida[:10]) < hoy - pd.Timedelta(days=1):
+        dom = hoy - pd.Timedelta(days=1)
+    else:
+        return None
+    return None if os.path.exists(os.path.join(SEMANAL, f"{dom.date()}.txt")) else dom
+
+
+def datos_semana(ev, hasta):
+    desde = hasta - pd.Timedelta(days=6)
+    sem = ev[(ev.fecha_senal >= desde) & (ev.fecha_senal <= hasta)] if len(ev) else ev
+    imp = sem[(sem.grupo == "acciones") & sem.patron.isin(AVISAN)] if len(sem) else sem
+    ver, ok = [], 0
+    for h in PLAZOS:
+        if len(ev) == 0 or f"verificado_{h}" not in ev:
+            continue
+        x = ev[ev[f"verificado_{h}"].astype(str).between(str(desde.date()), str(hasta.date()))]
+        for _, r in x.iterrows():
+            ver.append(M.vencida_json(r, h))
+            ok += int(r[f"acierto_{h}"] == 1)
+    muchas = []
+    if len(sem):
+        for (g, p, f), x in sem[sem.muchas_senales.astype(bool)].groupby(["grupo", "patron", "fecha_senal"]):
+            muchas.append({"grupo": g, "patron": p, "fecha": str(pd.Timestamp(f).date()), "activos": int(x.n_mismo_dia.iloc[0])})
+    por_patron = sem.groupby(["grupo", "patron"]).size() if len(sem) else {}
+    return {
+        "desde": str(desde.date()), "hasta": str(hasta.date()),
+        "eventos_semana": {"total": int(len(sem)),
+                           "por_patron": [{"grupo": g, "patron": p, "nombre": M.NOMBRES[p], "veces": int(n)}
+                                          for (g, p), n in (por_patron.items() if len(sem) else [])],
+                           "importantes": [M.evento_json(r) for _, r in imp.iterrows()]},
+        "verificadas_semana": {"total": len(ver), "aciertos": ok,
+                               "detalle_acciones_que_avisan": [v for v in ver if v["grupo"] == "acciones" and v["patron"] in AVISAN][:40]},
+        "tabla_acumulada": M.tabla_json(R.acumulado(ev)),
+        "pocos_casos_significa": f"menos de {M.POCOS_CASOS} casos verificados: todavía no dice nada",
+        "dias_de_muchas_senales": muchas,
+        "aclaracion": M.AVISO_FIJO,
+    }
+
+
+# ---------------------------------------------------------------- principal
+def _enviar(texto, enviar):
+    print(texto, flush=True)
+    if enviar:
+        if not telegram(texto):
+            raise RuntimeError("no pude mandar el mensaje por Telegram")
+
+
+def correr(prueba=False, domingo=False, sin_datos=False, usar_claude=True, enviar=True, solo_semanal=False):
+    hoy = hoy_arg()
+    errores = {}
+    if not sin_datos:
+        errores = D.actualizar()["errores"]
+    series = cargar_series()
+    if not series:
+        raise RuntimeError("no hay series de precios para leer")
+    ev = R.leer_eventos()
+    est_json = leer_json(R.ESTADO, {}) or {}
+    estado, ultima_corrida = est_json.get("ultimo_procesado", {}), est_json.get("actualizado")
+    ev, estado, ids, verifs = paso(series, ev, dict(estado), hoy, solo_ultimo=prueba)
+    d = datos_del_dia(ev, ids, verifs, hoy, errores)
+    hay = relevante(d)
+    log(f"día {hoy.date()}: {len(ids)} eventos, {len(d['_todas_las_vencidas'])} verificaciones, relevante={hay}")
+
+    texto, detalle = None, "sin mensaje (nada relevante)"
+    if solo_semanal:
+        detalle = "mensaje diario omitido (--solo-semanal)"
+    elif hay or prueba:
+        texto, detalle = M.redactar("diario", para_claude(d), usar_claude)
+        if prueba:
+            texto = ("🧪 PRUEBA — así se vería el mensaje de hoy" +
+                     ("" if hay else " (en una corrida real NO se mandaría: no hubo nada relevante)") + "\n\n" + texto)
+        _enviar(texto, enviar)
+    log(f"mensaje: {detalle}")
+
+    resumen = {"fecha": str(hoy.date()), "hora": datetime.now(ARG).isoformat(timespec="seconds"),
+               "relevante": hay, "mensaje": texto, "detalle_redaccion": detalle, "datos": d,
+               "eventos_hoy": len(ids), "errores_datos": errores}
+    if prueba:
+        guardar_json(os.path.join(PRUEBAS, f"{hoy.date()}_{time.strftime('%H%M%S')}.json"), resumen)
+    else:
+        R.guardar_eventos(ev)
+        guardar_json(R.ESTADO, {"ultimo_procesado": estado, "actualizado": resumen["hora"]})
+        guardar_json(os.path.join(DIAS, f"{hoy.date()}.json"), resumen)
+        guardar_json(ULTIMO, resumen)
+
+    dom = hoy if domingo else (None if prueba else domingo_pendiente(hoy, ultima_corrida))
+    if dom is not None:
+        ds = datos_semana(ev, dom)
+        txt, det = M.redactar("semanal", ds, usar_claude)
+        if prueba:
+            txt = "🧪 PRUEBA — informe semanal simulado\n\n" + txt
+        log(f"informe semanal: {det}")
+        _enviar(txt, enviar)
+        carpeta = PRUEBAS if prueba else SEMANAL
+        os.makedirs(carpeta, exist_ok=True)
+        nombre = f"semanal_{dom.date()}_{time.strftime('%H%M%S')}" if prueba else str(dom.date())
+        with open(os.path.join(carpeta, nombre + ".txt"), "w", encoding="utf-8") as f:
+            f.write(txt + "\n")
+        guardar_json(os.path.join(carpeta, nombre + "_datos.json"), ds)
+    return resumen, errores
+
+
+def simular(n_dias, usar_claude=True, enviar=False):
+    """Recorre los últimos n_dias (cortando las series a cada día) sobre LAB_REGISTRO. Solo para probar."""
+    if not os.environ.get("LAB_REGISTRO"):
+        raise SystemExit("--simular necesita LAB_REGISTRO apuntando a una carpeta de prueba")
+    completas = cargar_series()
+    fin = max(df.index[-1] for df in completas.values())
+    ev, estado = R.leer_eventos(), {}
+    for k in range(n_dias, -1, -1):
+        dia = fin - pd.Timedelta(days=k)
+        series = {c: df[df.index <= dia] for c, df in completas.items()}
+        ev, estado, ids, verifs = paso(series, ev, estado, dia + pd.Timedelta(days=1))
+    R.guardar_eventos(ev)
+    guardar_json(R.ESTADO, {"ultimo_procesado": estado})
+    log(f"simulación: {len(ev)} eventos registrados en {n_dias} días")
+    return ev
+
+
+def main(argv):
+    prueba = "--prueba" in argv
+    opciones = dict(prueba=prueba, domingo="--domingo" in argv, sin_datos="--sin-datos" in argv,
+                    usar_claude="--sin-claude" not in argv, enviar="--no-enviar" not in argv,
+                    solo_semanal="--solo-semanal" in argv)
+    if "--simular" in argv:
+        simular(int(argv[argv.index("--simular") + 1]))
+        return 0
+    os.makedirs(REGISTRO, exist_ok=True)
+    lock = open(os.path.join(REGISTRO, ".corrida.lock"), "w")
+    t0 = time.time()
+    while True:                                   # si hay otra corrida (p. ej. /probar), espero hasta 20 min
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if time.time() - t0 > 1200:
+                log("otra corrida sigue en marcha hace 20 min; salgo")
+                return 1
+            time.sleep(10)
+
+    if not prueba:
+        ping_salud("/start")
+    try:
+        resumen, errores = correr(**opciones)
+        if not prueba:
+            n_total = len(D.manifiesto().get("cripto", {})) + len(D.manifiesto().get("acciones", {}))
+            cuerpo = f"ok {resumen['fecha']}: {resumen['eventos_hoy']} eventos; errores de datos: {', '.join(errores) or 'ninguno'}"
+            if len(errores) > n_total / 2:        # más de la mitad sin datos: es una falla, no un activo suelto
+                ping_salud("/fail", cuerpo)
+            else:
+                ping_salud("", cuerpo)
+        log("=== fin OK ===")
+        return 0
+    except Exception as e:                                           # noqa: BLE001
+        log(f"ERROR: {type(e).__name__}: {e}")
+        log(traceback.format_exc())
+        if not prueba:
+            ping_salud("/fail", f"{type(e).__name__}: {e}\n{traceback.format_exc()[-3000:]}")
+        telegram(f"⚠️ Laboratorio — la corrida {'de PRUEBA ' if prueba else ''}diaria falló ({type(e).__name__}: {str(e)[:200]}). "
+                 "Lo registrado queda guardado; se reintenta en la próxima corrida.")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
