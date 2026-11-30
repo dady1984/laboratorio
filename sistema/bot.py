@@ -23,8 +23,8 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
 import actualizador  # noqa: E402
 import estado_bot  # noqa: E402
-from comun import (AVISAN, BASE, CODIGOS, COMPRA, LIBRO_JSON, NOMBRES, REGISTRO, UMBRAL_MUCHAS,  # noqa: E402
-                   leer_json, pct)
+from comun import (AVISAN, AVISO_SIMULACION, BASE, CODIGOS, COMPRA, LIBRO_JSON, MIN_CASOS, NOMBRES,  # noqa: E402
+                   REGISTRO, SIMULACION, UMBRAL_MUCHAS, leer_json, pct)
 
 logging.basicConfig(format='%(asctime)s %(levelname)s %(message)s', level=logging.INFO)
 logging.getLogger('httpx').setLevel(logging.WARNING)       # si no, loguea las URLs de getUpdates (con el token)
@@ -158,13 +158,13 @@ def texto_registro():
     import pandas as pd                         # se carga solo cuando se pide
     import registro as R
     ev = R.leer_eventos()
+    desde = pd.Timestamp(R.inicio()['inicio']).strftime('%d/%m/%Y')
+    cab = ([f'⚠️ {AVISO_SIMULACION}', ''] if SIMULACION else []) + [f'📏 <b>Registro hacia adelante desde el {desde}</b>', '']
     if ev.empty or 'patron' not in ev:
-        return '📏 El registro está vacío: todavía no hubo corridas reales.'
+        return '\n'.join(cab + ['Todavía no hay eventos registrados.'])
     ac = R.acumulado(ev)
     ver = ac[ac.verificados > 0]
-    L = [f'📏 <b>Registro hacia adelante</b>', '',
-         f'Eventos registrados: {len(ev)} desde {pd.Timestamp(ev.fecha_senal.min()).date()} '
-         f'(con entrada ya fijada: {int(ev.fecha_entrada.notna().sum())})', '']
+    L = cab + [f'Eventos registrados: {len(ev)} (con entrada ya fijada: {int(ev.fecha_entrada.notna().sum())})', '']
     if ver.empty:
         L.append('Todavía no venció ninguna predicción (la primera vence 6 ruedas después del primer evento).')
     else:
@@ -174,10 +174,11 @@ def texto_registro():
                 x = ver[(ver.grupo == g) & (ver.patron == p)]
                 if x.empty:
                     continue
-                partes = [f"{int(r.plazo)}r {int(r.aciertos)}/{int(r.verificados)} ({pct(r.pct_aciertos, 0, False)} vs "
-                          f"{pct(r.pct_historia, 0, False)}){'⚠' if r.verificados < 20 else ''}" for r in x.itertuples()]
+                partes = [(f"{int(r.plazo)}r {int(r.verificados)} casos⚠" if r.verificados < MIN_CASOS else
+                           f"{int(r.plazo)}r {int(r.aciertos)}/{int(r.verificados)} ({pct(r.pct_aciertos, 0, False)} vs "
+                           f"{pct(r.pct_historia, 0, False)})") for r in x.itertuples()]
                 L.append(f"{'🔔' if g == 'acciones' and p in AVISAN else '·'} {g[:3]} <b>{p}</b>: " + ' · '.join(partes))
-    L += ['', 'r = ruedas. ⚠ = menos de 20 casos: ese porcentaje todavía no dice nada.']
+    L += ['', f'r = ruedas. ⚠ = menos de {MIN_CASOS} casos: todavía no se compara contra lo prometido.']
     return '\n'.join(L)
 
 

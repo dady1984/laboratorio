@@ -1,13 +1,13 @@
 """Pequeño estado persistente del bot (latido, motivo del último reinicio, versión anterior).
 
-Se guarda en registro/estado_bot.json (registro/ no se sube a GitHub). Igual que en partes-bot.
+Se guarda en estado/estado_bot.json (estado/ no se sube a GitHub). Igual que en partes-bot.
 """
 import json
 import os
 import time
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RUTA = os.path.join(BASE, 'registro', 'estado_bot.json')
+RUTA = os.path.join(BASE, 'estado', 'estado_bot.json')
 
 
 def leer():

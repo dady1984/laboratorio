@@ -5,12 +5,13 @@ control de números inventados funciona igual que en ~/trading/.../informe_seman
 """
 import pandas as pd
 
-from comun import COMPRA, NO_COMPRAR, NOMBRES, PLAZOS, UMBRAL_MUCHAS, claude_redactar, numeros_inventados, pct
+from comun import (AVISO_SIMULACION, COMPRA, MIN_CASOS, NO_COMPRAR, NOMBRES, PLAZOS, UMBRAL_MUCHAS, claude_redactar,
+                   numeros_inventados, pct)
 
 AVISO_FIJO = "Esto es un laboratorio de estadística, no una recomendación de compra o venta."
 ESTADO_TXT = {"prometedor": "prometedor", "dudoso": "dudoso (se vio en uno solo de los dos períodos)",
               "descartado": "descartado (no se vio de forma clara)"}
-POCOS_CASOS = 20
+POCOS_CASOS = MIN_CASOS
 
 SISTEMA_DIARIO = """Sos el asistente de un laboratorio de estadística de patrones de precios que corre en una Raspberry Pi.
 Le escribís el aviso del día a David, que NO es experto en bolsa. Castellano rioplatense, simple y amable.
@@ -31,11 +32,16 @@ allá de las estadísticas. No recomiendes comprar ni vender. No pongas firma.""
 SISTEMA_SEMANAL = """Sos el asistente de un laboratorio de estadística de patrones de precios que corre en una Raspberry Pi.
 Le escribís el informe semanal a David, que NO es experto en bolsa. Castellano rioplatense, simple y amable.
 Recibís SOLO los datos en JSON. Texto plano para Telegram (sin Markdown, sin asteriscos, sin tablas; guiones
-y algún emoji para títulos), de 180 a 380 palabras:
+y algún emoji para títulos), de 180 a 380 palabras.
+Si en los datos existe el campo "simulacion", la PRIMERA línea del informe tiene que ser exactamente ese texto,
+en mayúsculas, y tenés que repetir al final que no cuenta como resultado.
 1. Eventos de la semana: cuántos hubo y cuáles importan (los de acciones P2, P10, P13, P6, P11, P12).
 2. Predicciones verificadas en la semana: cuántas acertaron el signo esperado.
-3. La tabla acumulada por patrón: aciertos hacia adelante contra lo que prometía la historia, diciendo SIEMPRE
-   cuántos casos lleva cada uno. Si tiene pocos casos (campo "pocos_casos"), decí que todavía no dice nada.
+3. El acumulado: decí desde qué fecha cuenta (campo "acumulado_desde", por ejemplo "hacia adelante desde el
+   30/11/2026"). Para cada patrón decí SIEMPRE cuántos casos lleva. Solo las filas que traen porcentajes se
+   comparan contra lo que prometía la historia; las que tienen "pocos_casos" no traen porcentajes: decí solo
+   cuántos casos lleva y que con menos de 20 todavía no se compara. Si "tabla_acumulada" está vacía, decí que
+   todavía no venció ninguna predicción.
 4. Si hubo días de muchas señales, mencionarlo.
 5. Cerrá con una frase: es un laboratorio, no una recomendación.
 Reglas: usá SOLO los datos. Nada de noticias, causas ni predicciones nuevas. No recomiendes comprar ni vender.
@@ -83,12 +89,14 @@ def tabla_json(acum):
     if acum is None or acum.empty:
         return out
     for _, a in acum[acum.verificados > 0].iterrows():
-        out.append({"grupo": a.grupo, "patron": a.patron, "nombre": NOMBRES[a.patron], "plazo_ruedas": int(a.plazo),
-                    "casos_verificados": int(a.verificados), "aciertos": int(a.aciertos),
-                    "pct_aciertos_hacia_adelante": pct(a.pct_aciertos, 0, False),
-                    "pct_aciertos_que_prometia_la_historia": pct(a.pct_historia, 0, False),
-                    "exceso_real_medio": pct(a.exceso_real_medio), "exceso_del_libro": pct(a.exceso_libro),
-                    "pocos_casos": bool(a.verificados < POCOS_CASOS)})
+        fila = {"grupo": a.grupo, "patron": a.patron, "nombre": NOMBRES[a.patron], "plazo_ruedas": int(a.plazo),
+                "casos_verificados": int(a.verificados), "pocos_casos": bool(a.verificados < POCOS_CASOS)}
+        if not fila["pocos_casos"]:        # con menos de 20 casos no se muestra ninguna comparación
+            fila.update({"aciertos": int(a.aciertos),
+                         "pct_aciertos_hacia_adelante": pct(a.pct_aciertos, 0, False),
+                         "pct_aciertos_que_prometia_la_historia": pct(a.pct_historia, 0, False),
+                         "exceso_real_medio": pct(a.exceso_real_medio), "exceso_del_libro": pct(a.exceso_libro)})
+        out.append(fila)
     return out
 
 
@@ -120,22 +128,26 @@ def respaldo_diario(d):
 
 
 def respaldo_semanal(d):
-    L = [f"📊 Laboratorio · informe semanal ({d['desde']} a {d['hasta']})", "",
+    L = ([f"⚠️ {d['simulacion']}", ""] if d.get("simulacion") else []) + [
+         f"📊 Laboratorio · informe semanal ({d['desde']} a {d['hasta']})", "",
          f"Eventos registrados: {d['eventos_semana']['total']} (en acciones que importan: {len(d['eventos_semana']['importantes'])})"]
     L += [f"- {e['activo']} {e['patron']} {e['nombre']} ({e['fecha']})" for e in d["eventos_semana"]["importantes"][:25]]
     v = d["verificadas_semana"]
     L += ["", f"📏 Verificadas esta semana: {v['total']} ({v['aciertos']} acertaron el signo)"]
-    L += ["", "📚 Acumulado (aciertos hacia adelante vs historia)"]
+    L += ["", f"📚 Acumulado {d['acumulado_desde']}"]
     if not d["tabla_acumulada"]:
         L.append("- Todavía no venció ninguna predicción.")
     for t in d["tabla_acumulada"]:
-        L.append(f"- {t['grupo']} {t['patron']} {t['plazo_ruedas']}r: {t['aciertos']}/{t['casos_verificados']} "
-                 f"({t['pct_aciertos_hacia_adelante']}) vs historia {t['pct_aciertos_que_prometia_la_historia']}"
-                 + (" · pocos casos, todavía no dice nada" if t["pocos_casos"] else ""))
+        if t["pocos_casos"]:
+            L.append(f"- {t['grupo']} {t['patron']} {t['plazo_ruedas']}r: {t['casos_verificados']} casos "
+                     f"(menos de {POCOS_CASOS}: todavía no se compara)")
+        else:
+            L.append(f"- {t['grupo']} {t['patron']} {t['plazo_ruedas']}r: {t['aciertos']}/{t['casos_verificados']} "
+                     f"({t['pct_aciertos_hacia_adelante']}) vs historia {t['pct_aciertos_que_prometia_la_historia']}")
     if d["dias_de_muchas_senales"]:
         L += ["", "⚠️ Días de muchas señales: " + "; ".join(
             f"{m['fecha']} {m['patron']} en {m['activos']} {m['grupo']}" for m in d["dias_de_muchas_senales"])]
-    L += ["", AVISO_FIJO]
+    L += ["", AVISO_FIJO] + ([f"⚠️ {d['simulacion']}"] if d.get("simulacion") else [])
     return "\n".join(L)
 
 
@@ -149,6 +161,8 @@ def redactar(tipo, datos, usar_claude=True):
         if malos:
             detalle = f"descarté el texto de Claude: números que no están en los datos ({', '.join(malos[:5])})"
             texto = None
+    if texto and datos.get("simulacion") and AVISO_SIMULACION.lower() not in texto.lower()[:300]:
+        detalle, texto = "descarté el texto de Claude: no dijo al principio que es una simulación", None
     if texto:
         if AVISO_FIJO.lower()[:30] not in texto.lower():
             texto += "\n\n" + AVISO_FIJO

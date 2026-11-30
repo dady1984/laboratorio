@@ -11,7 +11,7 @@ from datetime import datetime
 import estado_bot
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # ~/laboratorio (raíz del repo)
-LOG = os.path.join(BASE, 'registro', 'update.log')
+LOG = os.path.join(BASE, 'estado', 'update.log')
 SERVICIO = 'laboratorio-bot'
 
 

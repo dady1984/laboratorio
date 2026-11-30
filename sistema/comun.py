@@ -20,11 +20,19 @@ sys.path.insert(0, INVESTIGACION)
 from patrones import CODIGOS, NOMBRES, detectar  # noqa: E402,F401  (única definición de P1..P18)
 
 DATOS = os.path.join(BASE, "datos")
-REGISTRO = os.environ.get("LAB_REGISTRO") or os.path.join(BASE, "registro")   # LAB_REGISTRO: carpeta aparte para simulaciones
+# registro/ = SOLO el registro real hacia adelante. Pruebas y simulaciones van a pruebas/ (nunca se mezclan).
+REGISTRO_REAL = os.path.join(BASE, "registro")
+REGISTRO = os.environ.get("LAB_REGISTRO") or REGISTRO_REAL      # LAB_REGISTRO: carpeta de una simulación
+SIMULACION = os.path.realpath(REGISTRO) != os.path.realpath(REGISTRO_REAL)
+PRUEBAS = os.path.join(BASE, "pruebas")                         # salidas de --prueba y simulaciones
+ESTADO_DIR = os.path.join(BASE, "estado")                       # lock, estado del bot, update.log
+INICIO_REAL = "2026-11-30"                                      # el registro real cuenta desde acá
 INFORME_BASE = os.path.join(BASE, "informes", "2026-11-30_base")
 LIBRO_JSON = os.path.join(BASE, "patrones", "libro.json")
 ENV = os.path.join(BASE, ".env")
-LOCK = os.path.join(REGISTRO, ".corrida.lock")
+LOCK = os.path.join(ESTADO_DIR, ".corrida.lock")
+AVISO_SIMULACION = "SIMULACIÓN con datos históricos (dentro de la muestra), no cuenta como resultado"
+MIN_CASOS = 20          # por debajo de esto no se compara contra lo prometido
 
 PLAZOS = [5, 10, 20, 60]
 ANIO = {"cripto": 365, "acciones": 252}            # igual que investigacion/medir.py

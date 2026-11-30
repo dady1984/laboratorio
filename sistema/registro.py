@@ -3,21 +3,24 @@
 Archivos en ~/laboratorio/registro/ (fuera de git):
   eventos.csv          una fila por evento (fecha, activo, grupo, patrón) con lo que espera el libro y lo que pasó
   estado.json          último día procesado por activo (para no repetir y para ponerse al día si la Pi estuvo apagada)
-  historia.json        % de aciertos de signo que tuvo cada patrón en la investigación (cache de eventos.parquet)
+  inicio.json          fecha desde la que cuenta el registro (real: 2026-11-30). Eventos anteriores no se registran.
   dias/AAAA-MM-DD.json resumen de cada corrida (lo que muestra /hoy)
   semanal/AAAA-MM-DD.txt informe semanal enviado
+El % de aciertos que prometía la historia se guarda aparte, en informes/2026-11-30_base/historia_aciertos.json.
+Pruebas y simulaciones nunca escriben acá (van a ~/laboratorio/pruebas/).
 """
 import os
 
 import numpy as np
 import pandas as pd
 
-from comun import (ANIO, AVISAN, CODIGOS, INFORME_BASE, LIBRO_JSON, NOMBRES, PLAZOS, REGISTRO,
-                   UMBRAL_MUCHAS, detectar, guardar_json, leer_json)
+from comun import (ANIO, AVISAN, CODIGOS, INFORME_BASE, INICIO_REAL, LIBRO_JSON, NOMBRES, PLAZOS, REGISTRO,
+                   SIMULACION, UMBRAL_MUCHAS, detectar, guardar_json, leer_json)
 
 EVENTOS = os.path.join(REGISTRO, "eventos.csv")
 ESTADO = os.path.join(REGISTRO, "estado.json")
-HISTORIA = os.path.join(REGISTRO, "historia.json")
+INICIO = os.path.join(REGISTRO, "inicio.json")
+HISTORIA = os.path.join(INFORME_BASE, "historia_aciertos.json")
 
 COLS_FECHA = ["fecha_senal", "fecha_entrada"] + [f"fecha_salida_{h}" for h in PLAZOS]
 
@@ -83,6 +86,20 @@ def historia():
             h[f"{grupo}|{patron}|{p}"] = round(float((np.sign(s) == np.sign(exc)).mean()), 4)
     guardar_json(HISTORIA, h)
     return h
+
+
+def inicio():
+    """{'inicio': 'AAAA-MM-DD', 'simulacion': bool}. El registro real se crea con INICIO_REAL; una simulación
+    tiene que haber guardado el suyo (con simulacion=true) al crearse."""
+    i = leer_json(INICIO)
+    if i:
+        return i
+    if SIMULACION:
+        raise RuntimeError(f"la carpeta de simulación {REGISTRO} no tiene inicio.json")
+    i = {"inicio": INICIO_REAL, "simulacion": False,
+         "nota": "registro hacia adelante; solo cuentan eventos con fecha de señal desde este día"}
+    guardar_json(INICIO, i)
+    return i
 
 
 # ---------------------------------------------------------------- detección

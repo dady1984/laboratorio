@@ -14,7 +14,11 @@ Uso:
   diario.py --prueba            corre el día actual SIN tocar el registro y manda el mensaje marcado PRUEBA
   diario.py --prueba --domingo  además arma el informe semanal marcado PRUEBA
   opciones: --sin-datos (no baja precios)  --sin-claude  --no-enviar (solo imprime)  --solo-semanal
-  diario.py --simular N         con LAB_REGISTRO=<carpeta> recorre los últimos N días como si corriera cada día
+  diario.py --simular N         con LAB_REGISTRO=<carpeta nueva en ~/laboratorio/pruebas/> recorre los últimos N días
+                                como si corriera cada día. Son datos históricos (dentro de la muestra): todo lo que sale
+                                de ahí va marcado como SIMULACIÓN y no cuenta como resultado.
+
+Carpetas: registro/ = solo el registro real (desde 2026-11-30). pruebas/ = salidas de --prueba y simulaciones.
 """
 import fcntl
 import os
@@ -26,7 +30,8 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from comun import (AVISAN, GRUPOS, PLAZOS, REGISTRO, guardar_json, leer_json, log, ping_salud, telegram)
+from comun import (AVISAN, AVISO_SIMULACION, ESTADO_DIR, GRUPOS, PLAZOS, PRUEBAS, REGISTRO, SIMULACION,
+                   guardar_json, leer_json, log, ping_salud, telegram)
 import datos_diarios as D
 import mensajes as M
 import registro as R
@@ -34,7 +39,6 @@ import registro as R
 ARG = ZoneInfo("America/Buenos_Aires")
 DIAS = os.path.join(REGISTRO, "dias")
 SEMANAL = os.path.join(REGISTRO, "semanal")
-PRUEBAS = os.path.join(REGISTRO, "pruebas")
 ULTIMO = os.path.join(REGISTRO, "ultimo.json")
 
 
@@ -55,7 +59,7 @@ def cargar_series():
 
 
 # ---------------------------------------------------------------- un día
-def paso(series, ev, estado, hoy, solo_ultimo=False):
+def paso(series, ev, estado, hoy, solo_ultimo=False, desde_inicio=None):
     """Detecta, registra y verifica. Devuelve (ev, estado, ids_nuevos, verificaciones).
     solo_ultimo=True (modo prueba): toma solo el último día cerrado de cada activo, aunque ya esté registrado."""
     filas, ids_dia = [], []
@@ -67,6 +71,8 @@ def paso(series, ev, estado, hoy, solo_ultimo=False):
         ultimo = estado.get(clave)
         desde = df.index[-2] if (solo_ultimo or ultimo is None) else pd.Timestamp(ultimo)
         for fecha, cod in R.detectar_desde(df, grupo, desde):
+            if desde_inicio is not None and fecha < desde_inicio:
+                continue                    # antes del inicio del registro: no cuenta
             f = R.fila_evento(fecha, grupo, tk, cod, df)
             ids_dia.append(f["id"])
             if f["id"] not in existentes:
@@ -139,6 +145,7 @@ def domingo_pendiente(hoy, ultima_corrida):
 
 
 def datos_semana(ev, hasta):
+    ini = R.inicio()
     desde = hasta - pd.Timedelta(days=6)
     sem = ev[(ev.fecha_senal >= desde) & (ev.fecha_senal <= hasta)] if len(ev) else ev
     imp = sem[(sem.grupo == "acciones") & sem.patron.isin(AVISAN)] if len(sem) else sem
@@ -155,8 +162,10 @@ def datos_semana(ev, hasta):
         for (g, p, f), x in sem[sem.muchas_senales.astype(bool)].groupby(["grupo", "patron", "fecha_senal"]):
             muchas.append({"grupo": g, "patron": p, "fecha": str(pd.Timestamp(f).date()), "activos": int(x.n_mismo_dia.iloc[0])})
     por_patron = sem.groupby(["grupo", "patron"]).size() if len(sem) else {}
-    return {
+    d = {} if not ini.get("simulacion") else {"simulacion": AVISO_SIMULACION}
+    return {**d,
         "desde": str(desde.date()), "hasta": str(hasta.date()),
+        "acumulado_desde": "hacia adelante desde el " + pd.Timestamp(ini["inicio"]).strftime("%d/%m/%Y"),
         "eventos_semana": {"total": int(len(sem)),
                            "por_patron": [{"grupo": g, "patron": p, "nombre": M.NOMBRES[p], "veces": int(n)}
                                           for (g, p), n in (por_patron.items() if len(sem) else [])],
@@ -164,7 +173,7 @@ def datos_semana(ev, hasta):
         "verificadas_semana": {"total": len(ver), "aciertos": ok,
                                "detalle_acciones_que_avisan": [v for v in ver if v["grupo"] == "acciones" and v["patron"] in AVISAN][:40]},
         "tabla_acumulada": M.tabla_json(R.acumulado(ev)),
-        "pocos_casos_significa": f"menos de {M.POCOS_CASOS} casos verificados: todavía no dice nada",
+        "pocos_casos_significa": f"menos de {M.POCOS_CASOS} casos verificados: todavía no se compara contra lo prometido",
         "dias_de_muchas_senales": muchas,
         "aclaracion": M.AVISO_FIJO,
     }
@@ -189,7 +198,9 @@ def correr(prueba=False, domingo=False, sin_datos=False, usar_claude=True, envia
     ev = R.leer_eventos()
     est_json = leer_json(R.ESTADO, {}) or {}
     estado, ultima_corrida = est_json.get("ultimo_procesado", {}), est_json.get("actualizado")
-    ev, estado, ids, verifs = paso(series, ev, dict(estado), hoy, solo_ultimo=prueba)
+    ini = R.inicio()
+    ev, estado, ids, verifs = paso(series, ev, dict(estado), hoy, solo_ultimo=prueba,
+                                   desde_inicio=None if prueba else pd.Timestamp(ini["inicio"]))
     d = datos_del_dia(ev, ids, verifs, hoy, errores)
     hay = relevante(d)
     log(f"día {hoy.date()}: {len(ids)} eventos, {len(d['_todas_las_vencidas'])} verificaciones, relevante={hay}")
@@ -200,7 +211,7 @@ def correr(prueba=False, domingo=False, sin_datos=False, usar_claude=True, envia
     elif hay or prueba:
         texto, detalle = M.redactar("diario", para_claude(d), usar_claude)
         if prueba:
-            texto = ("🧪 PRUEBA — así se vería el mensaje de hoy" +
+            texto = ((f"⚠️ {AVISO_SIMULACION}\n" if SIMULACION else "") + "🧪 PRUEBA — así se vería el mensaje de hoy" +
                      ("" if hay else " (en una corrida real NO se mandaría: no hubo nada relevante)") + "\n\n" + texto)
         _enviar(texto, enviar)
     log(f"mensaje: {detalle}")
@@ -209,7 +220,7 @@ def correr(prueba=False, domingo=False, sin_datos=False, usar_claude=True, envia
                "relevante": hay, "mensaje": texto, "detalle_redaccion": detalle, "datos": d,
                "eventos_hoy": len(ids), "errores_datos": errores}
     if prueba:
-        guardar_json(os.path.join(PRUEBAS, f"{hoy.date()}_{time.strftime('%H%M%S')}.json"), resumen)
+        guardar_json(os.path.join(PRUEBAS, "salidas", f"{hoy.date()}_{time.strftime('%H%M%S')}.json"), resumen)
     else:
         R.guardar_eventos(ev)
         guardar_json(R.ESTADO, {"ultimo_procesado": estado, "actualizado": resumen["hora"]})
@@ -218,13 +229,15 @@ def correr(prueba=False, domingo=False, sin_datos=False, usar_claude=True, envia
 
     dom = hoy if domingo else (None if prueba else domingo_pendiente(hoy, ultima_corrida))
     if dom is not None:
-        ds = datos_semana(ev, dom)
+        # en prueba, el semanal se arma con lo guardado (no con los eventos del día que la prueba armó en memoria)
+        ds = datos_semana(R.leer_eventos() if prueba else ev, dom)
         txt, det = M.redactar("semanal", ds, usar_claude)
         if prueba:
-            txt = "🧪 PRUEBA — informe semanal simulado\n\n" + txt
+            txt = ("🧪 PRUEBA — informe semanal" + (" de una simulación" if SIMULACION else " (registro real)")
+                   + "\n\n" + txt)
         log(f"informe semanal: {det}")
         _enviar(txt, enviar)
-        carpeta = PRUEBAS if prueba else SEMANAL
+        carpeta = os.path.join(PRUEBAS, "salidas") if prueba else SEMANAL
         os.makedirs(carpeta, exist_ok=True)
         nombre = f"semanal_{dom.date()}_{time.strftime('%H%M%S')}" if prueba else str(dom.date())
         with open(os.path.join(carpeta, nombre + ".txt"), "w", encoding="utf-8") as f:
@@ -235,16 +248,22 @@ def correr(prueba=False, domingo=False, sin_datos=False, usar_claude=True, envia
 
 def simular(n_dias, usar_claude=True, enviar=False):
     """Recorre los últimos n_dias (cortando las series a cada día) sobre LAB_REGISTRO. Solo para probar."""
-    if not os.environ.get("LAB_REGISTRO"):
-        raise SystemExit("--simular necesita LAB_REGISTRO apuntando a una carpeta de prueba")
+    if not SIMULACION:
+        raise SystemExit("--simular necesita LAB_REGISTRO apuntando a una carpeta de prueba (nunca registro/)")
+    if os.path.exists(R.EVENTOS):
+        raise SystemExit(f"{REGISTRO} ya tiene eventos: usá una carpeta nueva")
     completas = cargar_series()
     fin = max(df.index[-1] for df in completas.values())
+    guardar_json(R.INICIO, {"inicio": str((fin - pd.Timedelta(days=n_dias)).date()), "simulacion": True,
+                            "nota": AVISO_SIMULACION})
     ev, estado = R.leer_eventos(), {}
     for k in range(n_dias, -1, -1):
         dia = fin - pd.Timedelta(days=k)
         series = {c: df[df.index <= dia] for c, df in completas.items()}
         ev, estado, ids, verifs = paso(series, ev, estado, dia + pd.Timedelta(days=1))
     R.guardar_eventos(ev)
+    guardar_json(R.INICIO, {"inicio": str(pd.Timestamp(ev.fecha_senal.min()).date()), "simulacion": True,
+                            "nota": AVISO_SIMULACION})
     guardar_json(R.ESTADO, {"ultimo_procesado": estado})
     log(f"simulación: {len(ev)} eventos registrados en {n_dias} días")
     return ev
@@ -258,8 +277,11 @@ def main(argv):
     if "--simular" in argv:
         simular(int(argv[argv.index("--simular") + 1]))
         return 0
+    if SIMULACION and not prueba:
+        raise SystemExit("con LAB_REGISTRO (simulación) solo se puede correr con --prueba")
     os.makedirs(REGISTRO, exist_ok=True)
-    lock = open(os.path.join(REGISTRO, ".corrida.lock"), "w")
+    os.makedirs(ESTADO_DIR, exist_ok=True)
+    lock = open(os.path.join(ESTADO_DIR, ".corrida.lock"), "w")
     t0 = time.time()
     while True:                                   # si hay otra corrida (p. ej. /probar), espero hasta 20 min
         try:
