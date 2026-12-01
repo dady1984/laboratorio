@@ -7,6 +7,7 @@
 Ojo: compara contra los precios de datos/ tal como están. Si Yahoo re-escaló la historia de un activo
 (dividendo/split) después de la investigación, un evento en el borde de la condición puede cambiar.
 """
+import json
 import os
 import py_compile
 import sys
@@ -48,7 +49,10 @@ def noticias_ok():
              ("Meta de inflación: el BCRA", set(), {"ARGENTINA"}),
              ("Meta shares jump after earnings", {"META"}, set()),
              ("Shares of $NVDA rally (NASDAQ: AMD)", {"NVDA", "AMD"}, set()),
-             ("Bitcoin cae 5% y el dólar blue sube", {"BTC"}, {"CRIPTO_GENERAL", "DOLAR_CCL"}),
+             ("Bitcoin cae 5% y el dólar blue sube", {"BTC"}, {"CRIPTO_GENERAL", "DOLAR_BLUE"}),
+             ("Dólar hoy y dólar blue hoy: a cuánto opera este lunes", set(), {"DOLAR_BLUE"}),
+             ("El dólar oficial sube y el blue se queda quieto", set(), {"DOLAR_CCL"}),
+             ("Qué pasa con el dólar después de las elecciones", set(), {"DOLAR_CCL"}),
              ("Fed holds rates steady; Powell signals cuts", set(), {"FED_TASAS"})]
     for titulo, act, cat in casos:
         a, c = N.detectar(titulo)
@@ -101,6 +105,64 @@ def grupos_ok():
     print("grupos: OK (IBIT con datos de bolsa y análisis cripto)")
 
 
+def semanal_ok():
+    """Informe unificado: saldo de los bots, regla de compra, comparación y corte de mensajes (datos inventados)."""
+    import bots as B
+    import numpy as np
+    from comun import trozos
+    t = lambda x: pd.Timestamp(x, tz="UTC")                       # noqa: E731
+    dias = pd.date_range("2026-10-01", periods=70, freq="D", tz="UTC")
+    velas = {"AAA/USDT": pd.DataFrame({"open": np.linspace(100, 169, 70), "close": np.linspace(101, 170, 70),
+                                       "volume": 1.0}, index=dias)}
+    ahora = dias[-1] + pd.Timedelta(hours=12)                    # vela en curso: close = 170 es el precio de ahora
+    ab = {"pair": "AAA/USDT", "abre": t("2026-12-05"), "cierra": None, "amount": 1.0, "open_rate": 165.0,
+          "fee_open_cost": 0.165, "fee_open": 0.001, "close_profit_abs": None}
+    ce = {"pair": "AAA/USDT", "abre": t("2026-11-01"), "cierra": t("2026-11-10"), "amount": 1.0, "open_rate": 131.0,
+          "fee_open_cost": 0.131, "fee_open": 0.001, "close_profit_abs": 7.5}
+    e, falta = B.equidad([ab, ce], ahora, velas, 1000.0, 0.001, ahora)
+    assert not falta and abs(e - (1000 + 7.5 + (170 * 0.999 - 165 - 0.165))) < 1e-9
+    e0, _ = B.equidad([ab, ce], t("2026-11-05"), velas, 1000.0, 0.001, ahora)
+    p = B.precio_en(velas["AAA/USDT"], t("2026-11-05"))          # apertura de la vela del 05/11
+    assert abs(p - velas["AAA/USDT"].loc[t("2026-11-05"), "open"]) < 1e-9
+    assert abs(e0 - (1000 + 1.0 * p * 0.999 - 131 - 0.131)) < 1e-9          # la cerrada todavía estaba abierta
+    r = B.regla_por_moneda(velas["AAA/USDT"], 20, 50, 0.0623, t("2026-12-01"), t("2026-12-08"))
+    assert r["compraria_con_la_ultima_vela"] and r["velas_con_senal_en_la_semana"] == 7 and r["_distancia"] == 0
+    baja = {"AAA/USDT": velas["AAA/USDT"].iloc[::-1].set_axis(dias)}            # tendencia bajista: no compra
+    assert not B.regla_por_moneda(baja["AAA/USDT"], 20, 50)["compraria_con_la_ultima_vela"]
+    b = {"monedas_desde_fecha": ["AAA/USDT", "ZZZ/USDT"]}
+    c = B.comparacion(b, {"comision": 0.001}, (1000.0, []), t("2026-12-01"), ahora, velas)
+    esperado = 170 / velas["AAA/USDT"].loc[t("2026-12-01"), "open"] * 0.999 ** 2 - 1
+    assert c["comprar_y_mantener"] == B.pct(esperado) and c["monedas_sin_precio"] == ["ZZZ"]
+    assert c["resultado_del_bot"] == "+0,00%"
+    assert B.limpiar({"a": [{"_x": 1, "y": 2}]}) == {"a": [{"y": 2}]}
+    texto = "\n".join(f"línea {i} " + "x" * 90 for i in range(200))
+    partes = trozos(texto)
+    assert len(partes) > 1 and all(len(x) <= 3900 for x in partes) and "\n".join(partes) == texto
+    assert trozos("y" * 9000)[0] == "y" * 3900
+    # alerta de tono: < 75% dos semanas seguidas (auditorías en una carpeta temporal)
+    import datetime as dt
+    import tempfile
+    import noticias as N
+    guardada = N.AUDITORIAS
+    with tempfile.TemporaryDirectory() as tmp:
+        N.AUDITORIAS = tmp
+        try:
+            dom = dt.date(2026, 12, 13)
+            assert N.alerta_tono({"tono": 0.70}, dom) == ""                       # sin semana anterior
+            with open(os.path.join(tmp, "2026-12-06.json"), "w") as f:
+                json.dump({"tono": 0.80}, f)
+            assert N.alerta_tono({"tono": 0.70}, dom) == ""                       # la anterior estuvo bien
+            with open(os.path.join(tmp, "2026-12-06.json"), "w") as f:
+                json.dump({"tono": 0.73}, f)
+            al = N.alerta_tono({"tono": 0.70}, dom)
+            assert al.startswith("⚠️") and "73%" in al and "70%" in al
+            assert N.alerta_tono({"tono": 0.75}, dom) == ""                       # 75% justo no alerta
+            assert N.alerta_tono({"error": "x"}, dom) == ""
+        finally:
+            N.AUDITORIAS = guardada
+    print("semanal: OK (saldo, regla de compra, comparación, corte de mensajes, alerta de tono)")
+
+
 def fechas_al_azar(n, semilla=2026):
     ev = pd.read_parquet(os.path.join(INFORME_BASE, "eventos.parquet"))
     m = D.manifiesto()
@@ -137,6 +199,7 @@ def main():
     libro_ok()
     noticias_ok()
     grupos_ok()
+    semanal_ok()
     fallas = fechas_al_azar(3 if rapido else 30)
     print("OK: todas las pruebas pasaron" if not fallas else "FALLARON pruebas")
     return 1 if fallas else 0

@@ -9,13 +9,15 @@
 6. Manda mensaje solo si pasó algo relevante (ver comun.AVISAN). Los domingos, informe semanal.
    Noticias (sistema/noticias.py): a cada evento nuevo le agrega el resumen de noticias de ese activo (24 h y 7 días,
    solo noticias capturadas ANTES de la señal); el mensaje suma una línea con las de los activos que dieron señal y
-   avisa si la recolección no corrió en 6 h. El semanal suma la sección "Noticias" con la auditoría de Claude.
+   avisa si la recolección no corrió en 6 h.
+   Los domingos el informe es el UNIFICADO (semanal.py): los dos bots de Freqtrade (solo lectura) + laboratorio +
+   noticias ("Revisá vos" y auditoría). Los detalles largos quedan para /semanal en el bot.
 7. healthchecks: ping al terminar bien, /fail si falla (HC_URL en .env; vacío = desactivado).
 
 Uso:
   diario.py                     corrida real
   diario.py --prueba            corre el día actual SIN tocar el registro y manda el mensaje marcado PRUEBA
-  diario.py --prueba --domingo  además arma el informe semanal marcado PRUEBA
+  diario.py --prueba --domingo  además arma el informe semanal unificado marcado PRUEBA
   opciones: --sin-datos (no baja precios)  --sin-claude  --no-enviar (solo imprime)  --solo-semanal
   diario.py --simular N         con LAB_REGISTRO=<carpeta nueva en ~/laboratorio/pruebas/> recorre los últimos N días
                                 como si corriera cada día. Son datos históricos (dentro de la muestra): todo lo que sale
@@ -39,6 +41,7 @@ import datos_diarios as D
 import mensajes as M
 import noticias as N
 import registro as R
+import semanal as S
 
 ARG = ZoneInfo("America/Buenos_Aires")
 DIAS = os.path.join(REGISTRO, "dias")
@@ -302,27 +305,25 @@ def correr(prueba=False, domingo=False, sin_datos=False, usar_claude=True, envia
 
     dom = hoy if domingo else (None if prueba else domingo_pendiente(hoy, ultima_corrida))
     if dom is not None:
-        # en prueba, el semanal se arma con lo guardado (no con los eventos del día que la prueba armó en memoria)
-        ds = datos_semana(R.leer_eventos() if prueba else ev, dom)
-        txt, det = M.redactar("semanal", ds, usar_claude)
+        # informe semanal UNIFICADO (bots de Freqtrade + laboratorio + noticias): ver semanal.py
+        # en prueba, el laboratorio se arma con lo guardado (no con los eventos del día que la prueba armó en memoria)
+        try:
+            ds = datos_semana(R.leer_eventos() if prueba else ev, dom)
+        except Exception as e:                                       # noqa: BLE001
+            log(f"semanal: laboratorio falló: {type(e).__name__}: {e}")
+            ds = None
         carpeta = os.path.join(PRUEBAS, "salidas") if prueba else SEMANAL
         nombre = f"semanal_{dom.date()}_{time.strftime('%H%M%S')}" if prueba else str(dom.date())
-        try:
-            txt += "\n\n" + N.seccion_semanal((dom - pd.Timedelta(days=6)).date(), dom.date(), auditar_con_claude=usar_claude,
-                                               guardar_en=(os.path.join(carpeta, nombre + "_auditoria_noticias.json") if prueba
-                                                           else os.path.join(N.AUDITORIAS, f"{dom.date()}.json")))
-        except Exception as e:                                       # noqa: BLE001
-            log(f"noticias semanal falló: {type(e).__name__}: {e}")
-            txt += f"\n\n📰 Noticias: no pude armar la sección ({type(e).__name__})"
+        txt, datos_sem, detalle_sem, det = S.informe(
+            dom, ds, usar_claude,
+            guardar_auditoria=(os.path.join(carpeta, nombre + "_auditoria_noticias.json") if prueba
+                               else os.path.join(N.AUDITORIAS, f"{dom.date()}.json")))
         if prueba:
-            txt = ("🧪 PRUEBA — informe semanal" + (" de una simulación" if SIMULACION else " (registro real)")
+            txt = ("🧪 PRUEBA — informe semanal unificado" + (" (laboratorio: simulación)" if SIMULACION else "")
                    + "\n\n" + txt)
         log(f"informe semanal: {det}")
         _enviar(txt, enviar)
-        os.makedirs(carpeta, exist_ok=True)
-        with open(os.path.join(carpeta, nombre + ".txt"), "w", encoding="utf-8") as f:
-            f.write(txt + "\n")
-        guardar_json(os.path.join(carpeta, nombre + "_datos.json"), ds)
+        S.guardar(carpeta, nombre, txt, datos_sem, detalle_sem)
     return resumen, errores
 
 

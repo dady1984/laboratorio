@@ -47,6 +47,31 @@ en mayúsculas, y tenés que repetir al final que no cuenta como resultado.
 Reglas: usá SOLO los datos. Nada de noticias, causas ni predicciones nuevas. No recomiendes comprar ni vender.
 No pongas firma."""
 
+SISTEMA_UNIFICADO = """Sos el asistente que le escribe a David el INFORME SEMANAL UNIFICADO de su Raspberry Pi: dos bots de
+trading de criptomonedas en SIMULACIÓN (plata ficticia) y un laboratorio de estadística de patrones de precios.
+David NO es experto. Castellano rioplatense, simple y amable. Recibís SOLO datos en JSON.
+Texto plano para Telegram (sin Markdown, sin asteriscos, sin tablas; guiones y un emoji por título), de 350 a 600
+palabras, con estas secciones en este orden:
+Si en los datos existe el campo "simulacion", la PRIMERA línea tiene que ser exactamente ese texto, en mayúsculas.
+1. 🤖 Los dos bots, lado a lado (uno después del otro, con los mismos puntos): operaciones abiertas y cerradas en
+   la semana, resultado de la semana, resultado desde que arrancó (decí la fecha de "arranco"), saldo simulado y
+   exposición. Si no compró, explicá por qué con "monedas_frente_a_la_regla": qué condición no cumple y por cuánto
+   (agrupá las monedas parecidas, no hace falta nombrar las 15 una por una). Si un bot trae "problemas", decilo
+   claramente al principio de su parte.
+2. ⚖️ Comparación justa: los dos bots y "comprar y mantener" sus monedas, todos desde la misma fecha
+   ("comparacion_justa.desde"). Decí cuántos días van ("dias_transcurridos") y, si son pocos, que todavía no
+   alcanza para sacar conclusiones.
+3. 🧪 Laboratorio, resumido: eventos de la semana (cuántos y cuáles importan), predicciones verificadas y cuántas
+   acertaron, y cómo vienen los patrones hacia adelante (desde "acumulado_desde"). Las filas con "pocos_casos"
+   no traen porcentajes: decí solo cuántos casos llevan y que con menos de 20 todavía no se comparan. Si la
+   tabla está vacía, decí que todavía no venció ninguna predicción.
+4. 📰 Noticias: cuántos titulares se guardaron y clasificaron, y los temas principales (sin inventar titulares).
+5. Última línea, empezando con "👀 Qué mirar la semana que viene:", usando SOLO "para_mirar": monedas cerca de
+   cumplir la regla de compra de los bots y patrones cerca de llegar a 20 casos. Es para mirar, no para comprar.
+Reglas: usá SOLO los datos. Nada de noticias, causas, precios futuros ni predicciones nuevas. No recomiendes
+comprar, vender ni pasar a plata real. Explicá con palabras simples la primera vez qué es la media de 20 días,
+la volatilidad y "comprar y mantener". No pongas firma ni la sección "Revisá vos" (la agrega el sistema)."""
+
 FORMATO = ("\n- Cada número que uses, copialo exactamente como aparece en los datos, con el mismo formato "
            "(mismos puntos, comas, signos y %). No lo conviertas, no lo redondees y no hagas cuentas nuevas.")
 
@@ -151,14 +176,71 @@ def respaldo_semanal(d):
     return "\n".join(L)
 
 
+def respaldo_unificado(d):
+    """Informe unificado armado por código (si Claude falla o inventa números)."""
+    sem = d.get("semana", {})
+    L = ([f"⚠️ {d['simulacion']}", ""] if d.get("simulacion") else []) + [
+         f"📊 Informe semanal unificado ({sem.get('desde', '?')} a {sem.get('hasta', '?')})"]
+    for b in d.get("bots", []):
+        L += ["", f"🤖 {b.get('nombre')}"]
+        L += [f"⚠️ {p}" for p in b.get("problemas", [])]
+        if "saldo_simulado_ahora" in b:
+            s = b.get("semana", {})
+            L.append(f"- Arrancó el {b.get('arranco')}. Semana: {len(s.get('abiertas_en_la_semana', []))} abiertas, "
+                     f"{len(s.get('cerradas_en_la_semana', []))} cerradas. Resultado de la semana {b['resultado_de_la_semana']}, "
+                     f"desde que arrancó {b['resultado_desde_que_arranco']}.")
+            L.append(f"- Saldo simulado {b['saldo_simulado_ahora']}; exposición {b['exposicion']}.")
+            for o in s.get("cerradas_en_la_semana", []):
+                L.append(f"  · cerró {o['moneda']} el {o['dia']}: {o['resultado']} ({o['resultado_usdt']}, {o['motivo']})")
+            for o in b.get("abiertas_ahora", []):
+                L.append(f"  · abierta {o['moneda']} desde {o['desde']}: {o['ganancia_aprox']}")
+        reg = b.get("monedas_frente_a_la_regla", [])
+        if reg:
+            si = [m["moneda"] for m in reg if m.get("compraria_con_la_ultima_vela")]
+            L.append(f"- Regla de compra: {b.get('regla_de_compra')}. La cumplen hoy: {', '.join(si) or 'ninguna'}.")
+    c = d.get("comparacion_justa", {})
+    if c:
+        L += ["", f"⚖️ Desde el {c.get('desde')} ({c.get('dias_transcurridos')} días)"]
+        for f in c.get("filas", []):
+            L.append(f"- {f.get('bot')}: bot {f.get('resultado_del_bot', 'sin datos')} vs comprar y mantener "
+                     f"{f.get('comprar_y_mantener', 'sin datos')}")
+    lab = d.get("laboratorio", {})
+    if lab.get("error"):
+        L += ["", f"🧪 Laboratorio: sin datos ({lab['error']})"]
+    elif lab:
+        v = lab.get("verificadas_semana", {})
+        L += ["", "🧪 Laboratorio",
+              f"- Eventos: {lab['eventos_semana']['total']} (importantes: {len(lab['eventos_semana']['importantes'])}). "
+              f"Verificadas: {v.get('total', 0)} ({v.get('aciertos', 0)} acertaron el signo)."]
+        if not lab.get("tabla_acumulada"):
+            L.append(f"- Acumulado {lab.get('acumulado_desde')}: todavía no venció ninguna predicción.")
+        for t in lab.get("tabla_acumulada", [])[:12]:
+            L.append(f"- {t['grupo']} {t['patron']} {t['plazo_ruedas']}r: {t['casos_verificados']} casos" +
+                     (f" (menos de {POCOS_CASOS}: todavía no se compara)" if t["pocos_casos"] else
+                      f", {t['pct_aciertos_hacia_adelante']} vs historia {t['pct_aciertos_que_prometia_la_historia']}"))
+    n = d.get("noticias", {})
+    if n.get("error"):
+        L += ["", f"📰 Noticias: sin datos ({n['error']})"]
+    elif n:
+        L += ["", f"📰 Noticias: {n.get('titulares_guardados')} titulares, {n.get('clasificados')} clasificados. Temas: "
+              + (", ".join(f"{t['tema']} {t['titulares']}" for t in n.get("temas_principales", [])) or "—")]
+    m = d.get("para_mirar", {})
+    partes = [f"{x['moneda']} (le falta {x['le_falta']})" for x in m.get("monedas_cerca_de_la_regla", [])]
+    partes += [f"{x['patron']} {x['grupo']} ({x['casos']} de {POCOS_CASOS} casos)" for x in m.get("patrones_cerca_de_20_casos", [])]
+    L += ["", "👀 Qué mirar la semana que viene: " + ("; ".join(partes) or "nada en particular") + "."]
+    L += ["", AVISO_FIJO]
+    return "\n".join(L)
+
+
 # ---------------------------------------------------------------- redacción
 FIRMA = "— Redactado por Claude con los datos del laboratorio."
 
 
 def redactar(tipo, datos, usar_claude=True, extra=""):
-    """(texto, detalle). tipo = 'diario' | 'semanal'. extra: líneas armadas por código (p. ej. noticias) que van
+    """(texto, detalle). tipo = 'diario' | 'semanal' | 'unificado'. extra: líneas armadas por código (p. ej. noticias) que van
     al final del cuerpo, ANTES de la firma o de la nota de resumen automático. No pasan por Claude."""
-    sistema = (SISTEMA_DIARIO if tipo == "diario" else SISTEMA_SEMANAL) + FORMATO
+    sistema = {"diario": SISTEMA_DIARIO, "semanal": SISTEMA_SEMANAL, "unificado": SISTEMA_UNIFICADO}[tipo] + FORMATO
+    respaldo = {"diario": respaldo_diario, "semanal": respaldo_semanal, "unificado": respaldo_unificado}[tipo]
     texto, detalle = (None, "pedido sin Claude") if not usar_claude else claude_redactar(sistema, datos)
     if texto:
         malos = numeros_inventados(texto, datos)
@@ -172,7 +254,7 @@ def redactar(tipo, datos, usar_claude=True, extra=""):
             texto += "\n\n" + AVISO_FIJO
         texto += ("\n\n" + extra if extra else "") + "\n\n" + FIRMA
     else:
-        texto = ((respaldo_diario(datos) if tipo == "diario" else respaldo_semanal(datos))
+        texto = (respaldo(datos)
                  + ("\n\n" + extra if extra else "") + f"\n\n(Resumen automático sin IA: {detalle})")
     return texto, detalle
 

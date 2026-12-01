@@ -10,7 +10,9 @@ inversión.**
   - `diario.py`: corrida diaria (precios → patrones → registro → verificación → aviso; domingos, informe semanal).
   - `bot.py`: bot de Telegram. `pruebas.py`: pruebas. `datos_diarios.py`, `registro.py`, `mensajes.py`, `comun.py`.
   - `noticias.py`: recolección y clasificación de noticias (timer aparte, cada 2 h).
-- `config/`: `noticias_fuentes.toml` (fuentes RSS, fácil de editar) y `noticias_activos.toml` (reglas de activos).
+  - `semanal.py` + `bots.py`: informe semanal unificado (bots de Freqtrade, solo lectura + laboratorio + noticias).
+- `config/`: `noticias_fuentes.toml` (fuentes RSS, fácil de editar), `noticias_activos.toml` (reglas de activos) y
+  `bots.toml` (bots de Freqtrade del informe semanal: bases, logs, regla de compra y monedas de la comparación).
 - `PENDIENTES.md`: lo que queda anotado para la revisión mensual.
 - `systemd/`: timers y servicios.
 - Fuera de git: `.env`, `datos/`, `informes/`, `estado/` (lock, estado del bot, update.log), `noticias/` (base SQLite
@@ -31,7 +33,7 @@ inversión.**
 7. Manda mensaje **solo** si en acciones apareció P2, P10 o P13 (candidatos de compra según el libro), P6, P11 o P12
    ("no comprar todavía"), o si vencieron predicciones de esos patrones. El texto lo redacta Claude (`claude -p`, sin
    herramientas, solo con los datos del día); si falla o inventa números, va un resumen armado por código.
-8. Domingos: informe semanal con la tabla acumulada de aciertos (y cuántos casos lleva cada patrón).
+8. Domingos: informe semanal **unificado** (ver abajo).
 9. healthchecks.io: ping al terminar bien y `/fail` si falla (`HC_URL` en `.env`; vacío = desactivado).
 10. Noticias: a cada evento nuevo le agrega cuántas noticias tuvo ese activo en las 24 h y 7 días previos, el tono
     promedio y los temas, **solo con noticias capturadas antes de la señal** (cierre de NY para acciones, fin del día
@@ -58,7 +60,7 @@ inversión.**
    lo que pasa más de 3 días en cola se descarta. Cada llamada queda en la tabla `llamadas_ia`.
    La IA local se probó y se descartó el 2026-11-30 (ningún modelo llegó al 75% en tono; Haiku dio 90%):
    `pruebas/modelos/` (fuera de git). Nunca se usa como reemplazo.
-5. Domingos: el informe semanal suma "Noticias" (cantidad, fuentes que fallaron, temas, llamadas a Haiku por día),
+5. Domingos: el informe semanal unificado resume "Noticias" (cantidad, fuentes que fallaron, temas, llamadas a Haiku por día),
    "Revisá vos" (5 titulares al azar con su clasificación, para mirarlos a ojo) y
    una **auditoría**: Sonnet clasifica 30 titulares al azar de la semana sin ver lo que dijo Haiku; se informa el %
    de coincidencia en tono, tema y activo (este lo deciden las reglas). Detalle: `noticias/auditorias/AAAA-MM-DD.json`.
@@ -70,6 +72,33 @@ inversión.**
 .venv/bin/python sistema/noticias.py --prueba-telegram  # corrida real + resumen marcado PRUEBA por Telegram
 .venv/bin/python sistema/noticias.py --ver GGAL         # últimos titulares de un activo
 journalctl -u laboratorio-noticias -n 50 --no-pager
+```
+
+## Informe semanal unificado (domingos, 21:30)
+
+Reemplaza al semanal del laboratorio y al de Freqtrade (`~/trading/.../informe_semanal.py`, que queda intacto y se
+puede correr a mano). Lo arma `sistema/semanal.py` dentro de la corrida del domingo (o del lunes, si el domingo la Pi
+estaba apagada) y lo redacta Claude con el control de números inventados; si falla, va un resumen armado por código.
+
+1. **Los dos bots** (`sistema/bots.py`, `config/bots.toml`). **Solo lectura**: bases SQLite abiertas con `mode=ro`, de
+   los config solo claves sin secretos, `docker inspect` para ver si el contenedor corre y la última línea
+   "Whitelist" del log para saber qué monedas usa. Velas diarias públicas de Binance. Por bot: operaciones de la
+   semana, resultado de la semana y desde que arrancó, saldo simulado, exposición y, moneda por moneda, cuánto le
+   falta para la regla de compra (medias 20/50; en el de 15, además la volatilidad de 30 días de F1).
+2. **Comparación justa**: los dos bots y "comprar y mantener" sus monedas en partes iguales (con la misma comisión),
+   todos desde el 01/12/2026 (apertura UTC), con monedas fijas (`monedas_desde_fecha`).
+3. **Laboratorio** resumido (eventos, verificadas, tabla acumulada con la regla de 20 casos) y **noticias** (cantidad
+   y temas) + "Revisá vos" + una línea de la auditoría Sonnet vs Haiku.
+4. Última línea: "Qué mirar la semana que viene" (monedas cerca de la regla, patrones cerca de 20 casos). Sin
+   recomendaciones.
+
+Si un bot no responde (contenedor parado, log quieto más de 3 h, base que no abre, precios que no bajan), el informe
+lo dice arriba de todo y sigue con el resto. Detalle largo: `/semanal [bots|lab|noticias]` en el bot; archivos en
+`registro/semanal/AAAA-MM-DD{.txt,_datos.json,_detalle.json}`.
+
+```bash
+.venv/bin/python sistema/bots.py                        # JSON de los bots de esta semana (solo lectura)
+.venv/bin/python sistema/diario.py --prueba --domingo --solo-semanal --sin-datos   # unificado marcado PRUEBA
 ```
 
 ## Instalación
@@ -89,7 +118,8 @@ sudo systemctl enable --now laboratorio-diario.timer laboratorio-noticias.timer 
 ## Comandos
 
 Telegram: `/hoy` último resumen · `/libro` resumen del libro · `/registro` aciertos acumulados ·
-`/noticias TICKER` últimos titulares clasificados (también `galicia`, `cripto`, `ARGENTINA`…) · `/probar` corre el día
+`/noticias TICKER` últimos titulares clasificados (también `galicia`, `cripto`, `ARGENTINA`…) · `/semanal
+[bots|lab|noticias]` detalle del último semanal unificado · `/probar` corre el día
 actual en modo prueba (mensaje marcado PRUEBA; `/probar domingo` agrega el semanal) · `/estado` · `/actualizar`
 (`git pull --ff-only` de origin main + pruebas) · `/revertir` (vuelve a la versión anterior) · `/reiniciar`.
 

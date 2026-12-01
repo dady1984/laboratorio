@@ -5,7 +5,7 @@ Corre con el timer laboratorio-noticias (cada 2 horas, Persistent=true):
      bajada, fuente, link, hora de publicación y hora de captura (nunca el artículo). Sin duplicados (por link y
      por título normalizado). Si una fuente falla, se anota en la corrida y se sigue.
   2. Activos por REGLAS (config/noticias_activos.toml): tickers/nombres del universo + categorías MERCADO_USA,
-     ARGENTINA, DOLAR_CCL, FED_TASAS, CRIPTO_GENERAL. Lo que no toca ningún activo ni categoría se guarda sin clasificar.
+     ARGENTINA, DOLAR_CCL, DOLAR_BLUE, FED_TASAS, CRIPTO_GENERAL. Lo que no toca ningún activo ni categoría se guarda sin clasificar.
   3. Mismo hecho: los titulares de distintas fuentes que cuentan lo mismo se agrupan; se clasifica uno solo.
   4. Claude Haiku (claude -p --model haiku), una llamada por corrida con todo lo nuevo (lotes de 80): tono (-1/0/+1
      para los activos detectados), tema e importancia (1-3), JSON validado. Si Claude falla o no responde, todo queda
@@ -18,6 +18,7 @@ Uso:
   noticias.py --reclasificar      vuelve a la cola todo lo que tiene activo y lo clasifica de nuevo
   noticias.py --prueba-telegram   corrida real + mensaje marcado PRUEBA con el resumen y 10 ejemplos
   noticias.py --ver TICKER        imprime los últimos titulares clasificados de un activo
+  noticias.py --redetectar        vuelve a aplicar las reglas de activos a todo lo guardado (sin Claude)
 """
 import email.utils
 import fcntl
@@ -28,9 +29,11 @@ import random
 import re
 import sqlite3
 import sys
+import threading
 import time
 import tomllib
 import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -55,7 +58,7 @@ ARG = ZoneInfo("America/Buenos_Aires")
 
 TEMAS = ["tasas", "inflacion", "resultados", "regulacion", "politica", "geopolitica", "commodities", "cripto",
          "empresa", "otro"]
-CATEGORIAS = ["MERCADO_USA", "ARGENTINA", "DOLAR_CCL", "FED_TASAS", "CRIPTO_GENERAL"]
+CATEGORIAS = ["MERCADO_USA", "ARGENTINA", "DOLAR_CCL", "DOLAR_BLUE", "FED_TASAS", "CRIPTO_GENERAL"]
 HORAS_SALUD = 6          # si la recolección no corrió en este tiempo, el mensaje diario lo dice
 AUDITORIA_N = 30
 
@@ -240,11 +243,41 @@ def _fecha(it):
     return None
 
 
+REINTENTOS = 2                 # reintentos por fuente si responde 429 (demasiados pedidos), 5xx o se corta
+ESPERA_REINTENTO_S = 15        # 15 s, después 30 s (o lo que pida el sitio con Retry-After, hasta 60 s)
+PAUSA_GOOGLE_S = 2             # Google News limita pedidos seguidos (429): sus consultas van de a una, con pausa
+_google = threading.Lock()
+
+
+def _bajar_url(url, timeout):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/rss+xml, application/xml, */*"})
+    for intento in range(REINTENTOS + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read(6_000_000)
+        except urllib.error.HTTPError as e:
+            if intento == REINTENTOS or not (e.code == 429 or e.code >= 500):
+                raise
+            pedida = e.headers.get("Retry-After", "")
+            espera = min(int(pedida), 60) if pedida.isdigit() else ESPERA_REINTENTO_S * (intento + 1)
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if intento == REINTENTOS:
+                raise
+            espera = ESPERA_REINTENTO_S * (intento + 1)
+        time.sleep(espera)
+
+
 def leer_feed(url, timeout=20):
     """Lista de titulares de un RSS/Atom: {titulo, bajada, link, publicado (datetime|None), medio}."""
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/rss+xml, application/xml, */*"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        raiz = ET.fromstring(r.read(6_000_000))
+    if "news.google.com" in url:
+        with _google:                                  # de a una consulta por vez
+            try:
+                crudo = _bajar_url(url, timeout)
+            finally:
+                time.sleep(PAUSA_GOOGLE_S)
+    else:
+        crudo = _bajar_url(url, timeout)
+    raiz = ET.fromstring(crudo)
     atom = "{http://www.w3.org/2005/Atom}"
     items = list(raiz.iter("item")) or list(raiz.iter(atom + "entry"))
     out = []
@@ -299,7 +332,8 @@ def recolectar(con):
         try:
             return f, leer_feed(url, gen.get("timeout_s", 20)), None
         except Exception as e:                                       # noqa: BLE001
-            return f, [], f"{type(e).__name__}: {str(e)[:100]}"
+            codigo = f" {e.code}" if isinstance(e, urllib.error.HTTPError) else ""
+            return f, [], f"{type(e).__name__}{codigo}: {str(e)[:100]}"
 
     with ThreadPoolExecutor(6) as ex:
         resultados = list(ex.map(bajar, fuentes))
@@ -754,7 +788,7 @@ def resolver_clave(txt):
     if up in r["activos"]:
         return up
     for c in CATEGORIAS:
-        if up == c or up.replace(" ", "_") == c or (len(up) >= 4 and c.startswith(up)):
+        if up == c or up.replace(" ", "_") == c or (len(up) >= 4 and c.startswith(up)) or up == c.split("_")[-1]:
             return c
     n = normalizar(t)
     for tk, x in r["activos"].items():
@@ -766,7 +800,8 @@ def resolver_clave(txt):
 # ------------------------------------------------------------------ semanal: resumen + auditoría con Claude
 SISTEMA_AUDITORIA = """Sos un auditor de un clasificador de titulares financieros. Para cada titular de la lista decidí:
 - activos: tickers de la lista UNIVERSO de los que el titular habla directamente, más las categorías que correspondan
-  (MERCADO_USA, ARGENTINA, DOLAR_CCL, FED_TASAS, CRIPTO_GENERAL). Lista vacía si no habla de ninguno.
+  (MERCADO_USA, ARGENTINA, DOLAR_CCL, DOLAR_BLUE, FED_TASAS, CRIPTO_GENERAL; DOLAR_BLUE es el dólar informal,
+  DOLAR_CCL el MEP, CCL, oficial y tipo de cambio en general). Lista vacía si no habla de ninguno.
 - tono: efecto probable sobre el precio de esos activos: 1 bueno, -1 malo, 0 neutro/mixto/no se sabe.
 - tema: uno de tasas, inflacion, resultados, regulacion, politica, geopolitica, commodities, cripto, empresa, otro.
 Respondé SOLO un arreglo JSON, sin texto antes ni después, con un objeto por titular en el mismo orden:
@@ -859,12 +894,56 @@ def revisa_vos(con, d, h, n=REVISA_VOS_N, semilla=None):
     return L
 
 
+TONO_MINIMO = 0.75        # si la auditoría da menos que esto en tono dos semanas seguidas, el informe lo marca con ⚠️
+
+
+def auditoria_anterior(hasta_dia):
+    """La auditoría real de la semana anterior (archivo de noticias/auditorias/ con fecha entre 4 y 10 días antes), o None."""
+    if not os.path.isdir(AUDITORIAS):
+        return None
+    candidatas = []
+    for f in os.listdir(AUDITORIAS):
+        try:
+            d = datetime.strptime(f[:10], "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        if f.endswith(".json") and timedelta(days=4) <= hasta_dia - d <= timedelta(days=10):
+            candidatas.append((d, f))
+    if not candidatas:
+        return None
+    d, f = max(candidatas)
+    with open(os.path.join(AUDITORIAS, f), encoding="utf-8") as x:
+        a = json.load(x)
+    return None if a.get("error") or a.get("tono") is None else {**a, "_fecha": d}
+
+
+def alerta_tono(a, hasta_dia):
+    """Texto de la alerta si esta auditoría y la anterior dieron menos de TONO_MINIMO en tono; si no, ""."""
+    if not a or a.get("error") or a.get("tono") is None or a["tono"] >= TONO_MINIMO:
+        return ""
+    prev = auditoria_anterior(hasta_dia)
+    if not prev or prev["tono"] >= TONO_MINIMO:
+        return ""
+    return (f"⚠️ Clasificación de noticias: la coincidencia en tono entre Sonnet y Haiku quedó debajo de "
+            f"{_pct0(TONO_MINIMO)} dos semanas seguidas ({_pct0(prev['tono'])} la semana del {prev['_fecha']:%d/%m} y "
+            f"{_pct0(a['tono'])} esta). Conviene revisar cómo clasifica Haiku.")
+
+
 def seccion_semanal(desde_dia, hasta_dia, auditar_con_claude=True, guardar_en=None):
-    """Texto de la sección "Noticias" del informe semanal (desde/hasta: fechas, semana en hora argentina)."""
+    """Texto completo de la sección "Noticias" del informe semanal (desde/hasta: fechas, semana en hora argentina)."""
+    return datos_semanales(desde_dia, hasta_dia, auditar_con_claude, guardar_en)["texto_completo"]
+
+
+def datos_semanales(desde_dia, hasta_dia, auditar_con_claude=True, guardar_en=None):
+    """Sección "Noticias" de la semana en partes: "resumen" (números y temas, para que Claude los cuente en el
+    informe unificado), "revisa_vos" y "auditoria" (líneas que van tal cual, armadas por código) y "texto_completo"
+    (la sección entera, para /semanal noticias)."""
     desde = datetime(desde_dia.year, desde_dia.month, desde_dia.day, tzinfo=ARG).astimezone(timezone.utc)
     hasta = (datetime(hasta_dia.year, hasta_dia.month, hasta_dia.day, tzinfo=ARG) + timedelta(days=1)).astimezone(timezone.utc)
     if not os.path.exists(DB):
-        return "📰 Noticias\n- Todavía no hay base de noticias (la recolección no corrió nunca)."
+        t = "📰 Noticias\n- Todavía no hay base de noticias (la recolección no corrió nunca)."
+        return {"resumen": {"error": "todavía no hay base de noticias"}, "revisa_vos": [], "auditoria": "",
+                "texto_completo": t}
     con = conectar()                          # escritura: la auditoría registra su llamada
     try:
         d, h = fmt_utc(desde), fmt_utc(hasta)
@@ -883,33 +962,51 @@ def seccion_semanal(desde_dia, hasta_dia, auditar_con_claude=True, guardar_en=No
         for c in corr:
             for k in json.loads(c["fallas"] or "{}"):
                 fallas[k] += 1
+        # corridas posibles (una cada 2 h) entre el comienzo de la semana (o la primera corrida de todas) y el final
+        # de la semana (o ahora, si todavía no terminó)
+        primera = con.execute("SELECT MIN(inicio_utc) FROM corridas").fetchone()[0]
+        ini = max(desde, datetime.strptime(primera, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)) if primera else hasta
+        fin = min(hasta, datetime.now(timezone.utc))
+        posibles = max(len(corr), int((fin - ini).total_seconds() // 7200) + 1) if fin > ini else len(corr)
+        desde_txt = "" if ini <= desde else f", la recolección empezó el {ini.astimezone(ARG):%d/%m %H:%M}"
         dias = llamadas_por_dia(con, d, h)
         n_ll, n_tit, n_fall = sum(x[1] for x in dias), sum(x[2] for x in dias), sum(x[3] for x in dias)
         L = ["📰 Noticias de la semana",
              f"- Titulares guardados: {total} (con activo o categoría: {total - estados.get('sin_activo', 0)}; "
              f"clasificados: {estados.get('ok', 0)}, de los cuales {copias} copiados de otro titular del mismo hecho; "
              f"sin clasificar: {estados.get('sin_clasificar', 0)}; en cola: {estados.get('pendiente', 0)})",
-             f"- Corridas de recolección: {len(corr)} de 84 posibles (cada 2 h)",
+             f"- Corridas de recolección: {len(corr)} de {posibles} posibles (cada 2 h{desde_txt})",
              f"- Llamadas a Claude Haiku: {n_ll} ({n_tit} titulares; fallidas: {n_fall}). Por día: "
              + (", ".join(f"{dia} {ll} ({t})" for dia, ll, t, _ in dias) or "ninguna"),
              "- Por fuente: " + (", ".join(f"{f['fuente']} {f['k']}" for f in fuentes[:12]) or "ninguna"),
              "- Fuentes que fallaron: " + (", ".join(f"{k} ({v} de {len(corr)} corridas)" for k, v in fallas.most_common(8))
                                            or "ninguna"),
              "- Temas principales: " + (_temas_txt(temas, 5) or "—")]
-        L += revisa_vos(con, d, h, semilla=str(hasta_dia))
+        rv = revisa_vos(con, d, h, semilla=str(hasta_dia))
+        alerta = ""
         if auditar_con_claude:
             a = auditar(con, desde, hasta)
             if guardar_en:
                 guardar_json(guardar_en, a)
             if a.get("error"):
-                L.append(f"- Auditoría (Sonnet vs Haiku): no se pudo ({a['error']})")
+                aud = f"- Auditoría (Sonnet vs Haiku): no se pudo ({a['error']})"
             else:
-                L.append(f"- Auditoría: Sonnet clasificó {a['n']} titulares al azar sin ver lo que dijo Haiku. "
-                         f"Coincidencia: tono {_pct0(a['tono'])}, tema {_pct0(a['tema'])}, activo {_pct0(a['activo_exacto'])} "
-                         f"(al menos uno en común {_pct0(a['activo_alguno'])}; el activo lo deciden las reglas).")
+                aud = (f"- Auditoría: Sonnet clasificó {a['n']} titulares al azar sin ver lo que dijo Haiku. "
+                       f"Coincidencia: tono {_pct0(a['tono'])}, tema {_pct0(a['tema'])}, activo {_pct0(a['activo_exacto'])} "
+                       f"(al menos uno en común {_pct0(a['activo_alguno'])}; el activo lo deciden las reglas).")
+                alerta = alerta_tono(a, hasta_dia)
+                if alerta:
+                    aud = "⚠️" + aud[1:]
         else:
-            L.append("- Auditoría (Sonnet vs Haiku): omitida (corrida sin Claude)")
-        return "\n".join(L)
+            aud = "- Auditoría (Sonnet vs Haiku): omitida (corrida sin Claude)"
+        resumen = {"titulares_guardados": total, "con_activo_o_categoria": total - estados.get("sin_activo", 0),
+                   "clasificados": estados.get("ok", 0), "sin_clasificar": estados.get("sin_clasificar", 0),
+                   "en_cola": estados.get("pendiente", 0),
+                   "corridas_de_recoleccion": f"{len(corr)} de {posibles} posibles{desde_txt}",
+                   "fuentes_que_fallaron": [k for k, _ in fallas.most_common(5)],
+                   "temas_principales": [{"tema": t, "titulares": n} for t, n in temas.most_common(5)]}
+        return {"resumen": resumen, "revisa_vos": rv, "auditoria": aud, "alerta": alerta,
+                "texto_completo": "\n".join(L + rv + [aud] + ([alerta] if alerta else []))}
     finally:
         con.close()
 
@@ -965,7 +1062,43 @@ def texto_ver(clave, n=10):
     return "\n".join(L)
 
 
+def redetectar():
+    """Vuelve a aplicar las reglas (config/noticias_activos.toml) a TODOS los titulares guardados, después de cambiarlas.
+    No llama a Claude: tono y tema quedan. Si un titular sin activo ahora tiene uno, pasa a la cola (pendiente);
+    si tenía y ya no, queda sin_activo. Devuelve {cambiados, a_la_cola, a_sin_activo}."""
+    os.makedirs(ESTADO_DIR, exist_ok=True)
+    lock = open(LOCK, "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)          # espera a que termine la corrida del timer, si hay una
+    con = conectar()
+    try:
+        cats_fuente = {f[1]: f[3] for f in lista_fuentes(cargar_fuentes())}
+        res = Counter()
+        filas = con.execute("SELECT n.id, n.titulo, n.bajada, n.fuente, c.activos, c.categorias, c.estado "
+                            "FROM noticias n JOIN clasif c ON c.noticia_id=n.id").fetchall()
+        for f in filas:
+            a, c = detectar(f["titulo"], f["bajada"], cats_fuente.get(f["fuente"], ()))
+            a, c = _lista(a), _lista(c)
+            if (a, c) == (f["activos"], f["categorias"]):
+                continue
+            res["cambiados"] += 1
+            estado = f["estado"]
+            if (a or c) and estado == "sin_activo":
+                estado = "pendiente"
+                res["a_la_cola"] += 1
+            elif not (a or c) and estado != "sin_activo":
+                estado = "sin_activo"
+                res["a_sin_activo"] += 1
+            con.execute("UPDATE clasif SET activos=?, categorias=?, estado=? WHERE noticia_id=?", (a, c, estado, f["id"]))
+        con.commit()
+        return dict(res)
+    finally:
+        con.close()
+
+
 def main(argv):
+    if "--redetectar" in argv:
+        print(redetectar())
+        return 0
     if "--ver" in argv:
         clave = resolver_clave(argv[argv.index("--ver") + 1])
         print(texto_ver(clave) if clave else "No conozco ese activo.")

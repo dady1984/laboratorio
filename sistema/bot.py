@@ -1,6 +1,6 @@
 """Bot de Telegram del laboratorio (servicio laboratorio-bot). Mismo estilo que partes-bot.
 
-Comandos: /hoy /libro /registro /noticias /probar /estado /actualizar /revertir /reiniciar /ayuda
+Comandos: /hoy /libro /registro /noticias /semanal /probar /estado /actualizar /revertir /reiniciar /ayuda
 Solo responde al chat de TELEGRAM_CHAT_ID (y a ALLOWED_IDS si está definido). Credenciales en ~/laboratorio/.env.
 No corre la corrida diaria: eso lo hace el timer laboratorio-diario. /probar lanza diario.py --prueba aparte.
 """
@@ -45,7 +45,8 @@ AYUDA = """🧪 <b>Laboratorio de patrones</b>
 📚 /libro  resumen del libro de patrones
 📏 /registro  aciertos acumulados hacia adelante
 📰 /noticias TICKER  últimos titulares clasificados (p. ej. <code>/noticias GGAL</code>, <code>/noticias cripto</code>)
-🧪 /probar  corre el día actual en modo prueba (manda el mensaje marcado PRUEBA). <code>/probar domingo</code> agrega el informe semanal
+🗓 /semanal  detalle del último informe semanal: <code>/semanal bots</code>, <code>/semanal lab</code>, <code>/semanal noticias</code>
+🧪 /probar  corre el día actual en modo prueba (manda el mensaje marcado PRUEBA). <code>/probar domingo</code> agrega el informe semanal unificado
 📊 /estado  versión, última corrida y Pi
 🔄 /actualizar  baja la última versión desde GitHub
 ↩️ /revertir  vuelve a la versión anterior
@@ -53,11 +54,12 @@ AYUDA = """🧪 <b>Laboratorio de patrones</b>
 
 La corrida diaria es a las 21:30 (hora argentina). Solo avisa si en acciones aparece P2, P10 o P13
 (candidatos de compra según el libro), P6, P11 o P12 ("no comprar todavía"), o si vencen predicciones de esos
-patrones. Los domingos manda el informe semanal.
+patrones. Los domingos manda el informe semanal unificado (bots de Freqtrade + laboratorio + noticias).
 Es un laboratorio de estadística, no una recomendación."""
 
 COMANDOS = [BotCommand('hoy', 'Último resumen diario'), BotCommand('libro', 'Resumen del libro'),
             BotCommand('registro', 'Aciertos acumulados'), BotCommand('noticias', 'Titulares de un activo: /noticias GGAL'),
+            BotCommand('semanal', 'Detalle del último informe semanal'),
             BotCommand('probar', 'Correr hoy en modo prueba'),
             BotCommand('estado', 'Estado del laboratorio'), BotCommand('actualizar', 'Actualizar desde GitHub'),
             BotCommand('revertir', 'Volver a la versión anterior'), BotCommand('reiniciar', 'Reiniciar el bot o la Pi'),
@@ -234,6 +236,27 @@ def texto_noticias(arg):
     return '\n'.join(L)
 
 
+def texto_semanal(arg):
+    import semanal as S                         # se carga solo cuando se pide
+    real = os.path.join(REGISTRO, 'semanal')
+    ruta, det = S.ultimo_detalle([real])
+    prueba = False
+    if det is None:
+        ruta, det = S.ultimo_detalle([os.path.join(BASE, 'pruebas', 'salidas')])
+        prueba = det is not None
+    if det is None:
+        return 'Todavía no hay ningún informe semanal unificado. El primero sale el domingo a las 21:30.'
+    arg = (arg or '').strip().lower()
+    alias = {'bot': 'bots', 'bots': 'bots', 'freqtrade': 'bots', 'lab': 'lab', 'laboratorio': 'lab',
+             'patrones': 'lab', 'noticias': 'noticias', 'news': 'noticias'}
+    if arg and arg not in alias:
+        return 'Uso: /semanal, /semanal bots, /semanal lab o /semanal noticias'
+    partes = [alias[arg]] if arg else ['bots', 'lab', 'noticias']
+    cab = (f"🗓 Informe semanal ({os.path.basename(ruta).replace('_detalle.json', '')})"
+           + (' — 🧪 PRUEBA (todavía no hubo uno real)' if prueba else ''))
+    return '\n\n'.join([cab] + [det.get(p, '') for p in partes])
+
+
 # ------------------------------------------------------------------ vistas con botones (igual que partes-bot)
 def vista_menu():
     return AYUDA, M([[B('📅 Hoy', callback_data='m:hoy'), B('📚 Libro', callback_data='m:libro'),
@@ -341,6 +364,11 @@ async def cmd_registro(update, context):
 async def cmd_noticias(update, context):
     if not autorizado(update): return
     await enviar(update, await asyncio.to_thread(texto_noticias, ' '.join(context.args or [])))
+
+
+async def cmd_semanal(update, context):
+    if not autorizado(update): return
+    await enviar(update, await asyncio.to_thread(texto_semanal, ' '.join(context.args or [])), html_ok=False)
 
 
 async def cmd_estado(update, context):
@@ -516,6 +544,7 @@ def main():
     app.add_handler(CommandHandler('libro', cmd_libro))
     app.add_handler(CommandHandler('registro', cmd_registro))
     app.add_handler(CommandHandler('noticias', cmd_noticias))
+    app.add_handler(CommandHandler('semanal', cmd_semanal))
     app.add_handler(CommandHandler('probar', cmd_probar))
     app.add_handler(CommandHandler('estado', cmd_estado))
     app.add_handler(CommandHandler('actualizar', cmd_actualizar))

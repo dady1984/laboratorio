@@ -115,13 +115,30 @@ def num(x, dec=2):
 
 
 # ---------------------------------------------------------------- Telegram
+def trozos(texto, largo=3900):
+    """Parte un texto largo para Telegram en saltos de línea (no a mitad de palabra)."""
+    out, actual = [], ""
+    for linea in texto.split("\n"):
+        while len(linea) > largo:                    # línea sola más larga que el límite: se corta igual
+            if actual:
+                out.append(actual)
+                actual = ""
+            out.append(linea[:largo])
+            linea = linea[largo:]
+        if len(actual) + len(linea) + 1 > largo:
+            out.append(actual)
+            actual = ""
+        actual += linea + "\n"
+    out.append(actual)
+    return [x.rstrip("\n") for x in out if x.strip()] or [""]
+
+
 def telegram(texto, reintentos=3):
     token, chat = os.environ.get("TELEGRAM_TOKEN", ""), os.environ.get("TELEGRAM_CHAT_ID", "")
     if not token or not chat:
         log("[telegram] faltan TELEGRAM_TOKEN o TELEGRAM_CHAT_ID en .env")
         return False
-    partes = [texto[i:i + 3900] for i in range(0, len(texto), 3900)] or [""]
-    for p in partes:
+    for p in trozos(texto):
         ok = False
         for intento in range(reintentos):
             cuerpo = urllib.parse.urlencode({"chat_id": chat, "text": p, "disable_web_page_preview": "true"}).encode()

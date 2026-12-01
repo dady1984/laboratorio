@@ -1,0 +1,45 @@
+# Bots de Freqtrade que entran en el informe semanal unificado (los lee sistema/bots.py).
+#
+# El laboratorio NUNCA escribe nada en ~/trading: las bases se abren en modo solo lectura (sqlite "mode=ro"),
+# de los config solo se leen claves sin secretos (dry_run, dry_run_wallet, fee, listas de pares) y del contenedor
+# solo se mira el estado (docker inspect). Las velas diarias son las públicas de Binance (sin claves).
+#
+#   configs:            en el mismo orden que el "command" de ~/trading/docker-compose.yml (los últimos pisan)
+#   log:                de ahí sale la lista de monedas que el bot usa de verdad (última línea "Whitelist with ...")
+#   monedas_desde_fecha: monedas FIJAS para "comprar y mantener" desde fecha_comparacion (para que la comparación
+#                       no cambie si el bot recalcula su lista)
+#   media_rapida / media_filtro / limite_f1: la regla de compra (copiada de la estrategia; ver TendenciaDiaria.py
+#                       y estrategias_locales/TendenciaDiaria_Rapida_F1.py). Si cambia la estrategia, cambiar acá.
+
+[general]
+fecha_comparacion = "2026-12-01"     # los dos se miden desde acá (arranque del bot de 15), a la apertura UTC
+comision = 0.001                     # 0,1 % al comprar y al vender, también para "comprar y mantener"
+horas_log_viejo = 3                  # si el log no se movió en este tiempo, se avisa que el bot puede estar colgado
+
+[[bot]]
+clave = "principal"
+nombre = "Bot principal (Rápida, 4 monedas)"
+contenedor = "freqtrade"
+base = "~/trading/user_data/tradesv3_diaria.sqlite"
+log = "~/trading/user_data/logs/freqtrade.log"
+configs = ["~/trading/user_data/config.json", "~/trading/user_data/config_pares.json",
+           "~/trading/user_data/config_diaria.json"]
+estrategia = "TendenciaDiaria_Rapida"
+media_rapida = 20
+media_filtro = 50
+monedas_desde_fecha = ["BTC/USDT", "ETH/USDT", "SOL/USDT", "XRP/USDT"]   # BNB está en la lista negra
+
+[[bot]]
+clave = "bot15"
+nombre = "Bot de 15 monedas (Rápida + F1)"
+contenedor = "freqtrade-15"
+base = "~/trading/user_data/tradesv3_bot15.sqlite"
+log = "~/trading/user_data/logs/freqtrade_15.log"
+configs = ["~/trading/user_data/bot15/config_15.json"]
+estrategia = "TendenciaDiaria_Rapida_F1"
+media_rapida = 20
+media_filtro = 50
+limite_f1 = 0.06231812655406868      # no compra si la volatilidad de 30 días supera 6,23 %
+monedas_desde_fecha = ["BTC/USDT", "ETH/USDT", "ZEC/USDT", "SOL/USDT", "XRP/USDT", "NEAR/USDT", "BNB/USDT",
+                       "DOGE/USDT", "UNI/USDT", "SUI/USDT", "PEPE/USDT", "ENA/USDT", "WLD/USDT", "AVAX/USDT",
+                       "TRX/USDT"]   # universo del 01/12 (user_data/bot15/LEEME.md)

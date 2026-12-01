@@ -346,10 +346,19 @@ exactas = []
 
 [categorias.DOLAR_CCL]
 nombre = "dólar y CCL"
-palabras = ["ccl", "contado con liqui", "contado con liquidacion", "dolar mep", "dolar blue", "dolar oficial",
+palabras = ["ccl", "contado con liqui", "contado con liquidacion", "dolar mep", "dolar oficial",
             "dolar mayorista", "dolar ccl", "dolar tarjeta", "brecha cambiaria", "tipo de cambio", "cepo",
-            "bandas cambiarias", "banda cambiaria", "el dolar"]
+            "bandas cambiarias", "banda cambiaria"]
 exactas = ["MEP"]
+# "el dólar" sí, pero "el dólar blue" no (eso es DOLAR_BLUE)
+regex = ["(?i)\\bel d[oó]lar\\b(?!\\s+(?:blue|paralelo|informal|libre)\\b)"]
+
+# El blue es el mercado informal: no es el CCL (que es el que mueve CEDEARs y ADRs). Separado el 2026-12-01 para que
+# las notas diarias de "a cuánto cotiza el blue" no se mezclen con DOLAR_CCL ni tapen a ARGENTINA.
+[categorias.DOLAR_BLUE]
+nombre = "dólar blue (informal)"
+palabras = ["dolar blue", "dolar paralelo", "dolar informal", "dolar libre"]
+exactas = []
 
 [categorias.FED_TASAS]
 nombre = "Fed y tasas de EE.UU."
