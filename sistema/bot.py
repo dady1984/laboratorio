@@ -1,6 +1,6 @@
 """Bot de Telegram del laboratorio (servicio laboratorio-bot). Mismo estilo que partes-bot.
 
-Comandos: /hoy /libro /registro /probar /estado /actualizar /revertir /reiniciar /ayuda
+Comandos: /hoy /libro /registro /noticias /probar /estado /actualizar /revertir /reiniciar /ayuda
 Solo responde al chat de TELEGRAM_CHAT_ID (y a ALLOWED_IDS si está definido). Credenciales en ~/laboratorio/.env.
 No corre la corrida diaria: eso lo hace el timer laboratorio-diario. /probar lanza diario.py --prueba aparte.
 """
@@ -44,6 +44,7 @@ AYUDA = """🧪 <b>Laboratorio de patrones</b>
 📅 /hoy  último resumen diario
 📚 /libro  resumen del libro de patrones
 📏 /registro  aciertos acumulados hacia adelante
+📰 /noticias TICKER  últimos titulares clasificados (p. ej. <code>/noticias GGAL</code>, <code>/noticias cripto</code>)
 🧪 /probar  corre el día actual en modo prueba (manda el mensaje marcado PRUEBA). <code>/probar domingo</code> agrega el informe semanal
 📊 /estado  versión, última corrida y Pi
 🔄 /actualizar  baja la última versión desde GitHub
@@ -56,7 +57,8 @@ patrones. Los domingos manda el informe semanal.
 Es un laboratorio de estadística, no una recomendación."""
 
 COMANDOS = [BotCommand('hoy', 'Último resumen diario'), BotCommand('libro', 'Resumen del libro'),
-            BotCommand('registro', 'Aciertos acumulados'), BotCommand('probar', 'Correr hoy en modo prueba'),
+            BotCommand('registro', 'Aciertos acumulados'), BotCommand('noticias', 'Titulares de un activo: /noticias GGAL'),
+            BotCommand('probar', 'Correr hoy en modo prueba'),
             BotCommand('estado', 'Estado del laboratorio'), BotCommand('actualizar', 'Actualizar desde GitHub'),
             BotCommand('revertir', 'Volver a la versión anterior'), BotCommand('reiniciar', 'Reiniciar el bot o la Pi'),
             BotCommand('ayuda', 'Ayuda')]
@@ -203,6 +205,35 @@ def texto_estado():
     return '\n'.join(L)
 
 
+TONO = {1: '🟢 +1', 0: '⚪ 0', -1: '🔴 −1'}
+
+
+def texto_noticias(arg):
+    import noticias as N                        # se carga solo cuando se pide
+    if not arg:
+        return ('📰 Uso: <code>/noticias TICKER</code> (p. ej. <code>/noticias AAPL</code>, <code>/noticias galicia</code>) '
+                'o una categoría: ' + ', '.join(f'<code>{c}</code>' for c in N.CATEGORIAS))
+    clave = N.resolver_clave(arg)
+    if not clave:
+        return f'No conozco «{esc(arg)}». Usá un ticker del laboratorio (AAPL, GGAL, BTC…) o una categoría: ' + ', '.join(N.CATEGORIAS)
+    filas = N.ultimos(clave, 10)
+    if filas is None:
+        return '📰 Todavía no hay base de noticias (la recolección no corrió nunca).'
+    cab = f'📰 <b>{esc(clave)}</b> · {esc(N.nombre_activo(clave))} — últimos titulares'
+    if not filas:
+        return cab + '\n\nNo hay titulares guardados de este activo.'
+    L = [cab, '']
+    for f in filas:
+        t = f['publicado_utc'] or f['capturado_utc']
+        hora = datetime.strptime(t, '%Y-%m-%d %H:%M:%S').replace(tzinfo=ZoneInfo('UTC')).astimezone(TZ).strftime('%d/%m %H:%M')
+        cl = (f"{TONO.get(f['tono'], f['tono'])} · {esc(f['tema'])} · imp {f['importancia']}" if f['estado'] == 'ok'
+              else ('⏳ en cola' if f['estado'] == 'pendiente' else '❔ sin clasificar'))
+        L.append(f"• {hora} <a href=\"{html.escape(f['link'], quote=True)}\">{esc(f['titulo'][:180])}</a>\n"
+                 f"   {esc(f['medio'] or f['fuente'])} · {cl}")
+    L += ['', 'Tono = efecto probable según Claude Haiku. Es un laboratorio, no una recomendación.']
+    return '\n'.join(L)
+
+
 # ------------------------------------------------------------------ vistas con botones (igual que partes-bot)
 def vista_menu():
     return AYUDA, M([[B('📅 Hoy', callback_data='m:hoy'), B('📚 Libro', callback_data='m:libro'),
@@ -305,6 +336,11 @@ async def cmd_libro(update, context):
 async def cmd_registro(update, context):
     if not autorizado(update): return
     await enviar(update, await asyncio.to_thread(texto_registro))
+
+
+async def cmd_noticias(update, context):
+    if not autorizado(update): return
+    await enviar(update, await asyncio.to_thread(texto_noticias, ' '.join(context.args or [])))
 
 
 async def cmd_estado(update, context):
@@ -479,6 +515,7 @@ def main():
     app.add_handler(CommandHandler('hoy', cmd_hoy))
     app.add_handler(CommandHandler('libro', cmd_libro))
     app.add_handler(CommandHandler('registro', cmd_registro))
+    app.add_handler(CommandHandler('noticias', cmd_noticias))
     app.add_handler(CommandHandler('probar', cmd_probar))
     app.add_handler(CommandHandler('estado', cmd_estado))
     app.add_handler(CommandHandler('actualizar', cmd_actualizar))

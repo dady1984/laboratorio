@@ -1,0 +1,178 @@
+# Fuentes de noticias del laboratorio (las lee sistema/noticias.py cada 2 horas).
+#
+# Solo se guardan título, bajada, fuente, link y horas de publicación y captura. Nunca se baja el artículo.
+# Para sacar una fuente: activa = false (o borrar el bloque). Para sumar otra: copiar un bloque [[fuente]].
+#   region:     AR | INT | CRIPTO (solo informativo)
+#   categorias: categorías que se le ponen a TODO lo que venga de esa fuente (además de las que detecten las reglas)
+# Si una fuente falla, se anota en la corrida y se sigue con el resto.
+# Probadas el 2026-11-30. Descartadas ese día: El Cronista finanzas y Página12 (404), Yahoo "rssindex" (404),
+# MarketWatch marketpulse/realtimeheadlines (responden pero están congelados desde junio).
+
+[general]
+dias_atras = 2             # se ignoran titulares publicados hace más de esto (evita cargar historia vieja)
+clasificar = true          # false = solo recolecta; los titulares quedan en cola. true = clasifica con Claude
+modelo_clasificacion = "haiku"   # claude -p --model haiku. La IA local se descartó el 2026-11-30 (pruebas/modelos/)
+lote = 80                  # titulares por llamada (una llamada por corrida; si hay más, se parte)
+timeout_claude_s = 420     # si Claude no responde en este tiempo, todo queda en cola para la próxima corrida
+timeout_s = 20             # por fuente
+max_bajada = 400           # caracteres de bajada que se guardan
+
+# ------------------------------------------------------------------ Argentina
+[[fuente]]
+nombre = "Ámbito finanzas"
+region = "AR"
+url = "https://www.ambito.com/rss/pages/finanzas.xml"
+activa = true
+
+[[fuente]]
+nombre = "Ámbito economía"
+region = "AR"
+url = "https://www.ambito.com/rss/pages/economia.xml"
+activa = true
+
+[[fuente]]
+nombre = "Infobae economía"
+region = "AR"
+url = "https://www.infobae.com/arc/outboundfeeds/rss/category/economia/"
+activa = true
+
+[[fuente]]
+nombre = "La Nación economía"
+region = "AR"
+url = "https://www.lanacion.com.ar/arc/outboundfeeds/rss/category/economia/"
+activa = true
+
+[[fuente]]
+nombre = "Clarín economía"
+region = "AR"
+url = "https://www.clarin.com/rss/economia/"
+activa = true
+
+[[fuente]]
+nombre = "iProfesional finanzas"
+region = "AR"
+url = "https://www.iprofesional.com/rss/finanzas"
+activa = true
+
+[[fuente]]
+nombre = "iProfesional economía"
+region = "AR"
+url = "https://www.iprofesional.com/rss/economia"
+activa = true
+
+[[fuente]]
+nombre = "El Cronista economía"
+region = "AR"
+url = "https://www.cronista.com/files/rss/economia-politica.xml"
+activa = true
+
+[[fuente]]
+nombre = "Perfil economía"
+region = "AR"
+url = "https://www.perfil.com/feed/economia"
+activa = true
+
+# ------------------------------------------------------------------ internacionales
+[[fuente]]
+nombre = "CNBC portada"
+region = "INT"
+url = "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114"
+activa = true
+
+[[fuente]]
+nombre = "CNBC economía"
+region = "INT"
+url = "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258"
+activa = true
+
+[[fuente]]
+nombre = "CNBC finanzas"
+region = "INT"
+url = "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664"
+activa = true
+
+[[fuente]]
+nombre = "CNBC inversión"
+region = "INT"
+url = "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839069"
+activa = true
+
+[[fuente]]
+nombre = "CNBC tecnología"
+region = "INT"
+url = "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=19854910"
+activa = true
+
+[[fuente]]
+nombre = "MarketWatch portada"
+region = "INT"
+url = "https://feeds.content.dowjones.io/public/rss/mw_topstories"
+activa = true
+
+# ------------------------------------------------------------------ cripto
+[[fuente]]
+nombre = "CoinDesk"
+region = "CRIPTO"
+url = "https://www.coindesk.com/arc/outboundfeeds/rss/"
+categorias = ["CRIPTO_GENERAL"]
+activa = true
+
+[[fuente]]
+nombre = "Cointelegraph"
+region = "CRIPTO"
+url = "https://cointelegraph.com/rss"
+categorias = ["CRIPTO_GENERAL"]
+activa = true
+
+[[fuente]]
+nombre = "Decrypt"
+region = "CRIPTO"
+url = "https://decrypt.co/feed"
+categorias = ["CRIPTO_GENERAL"]
+activa = true
+
+# ------------------------------------------------------------------ Yahoo Finance por ticker
+# Un pedido por cada acción/ETF del universo del laboratorio (datos/manifiesto.json). {ticker} se reemplaza.
+# Ojo: Yahoo asocia titulares al ticker con criterio amplio; el activo de cada titular lo deciden igual las reglas
+# (config/noticias_activos.toml), no el feed.
+[yahoo]
+activa = true
+url = "https://feeds.finance.yahoo.com/rss/2.0/headline?s={ticker}&region=US&lang=en-US"
+
+# ------------------------------------------------------------------ Google News (búsquedas)
+# idioma: "es" (Argentina) o "en" (Estados Unidos). La consulta usa la sintaxis de Google (OR, comillas, when:2d).
+[[google]]
+nombre = "Google News: Merval y riesgo país"
+consulta = 'merval OR "riesgo país" OR "acciones argentinas" when:2d'
+idioma = "es"
+activa = true
+
+[[google]]
+nombre = "Google News: dólar CCL"
+consulta = '"contado con liqui" OR "dólar CCL" OR "dólar MEP" when:2d'
+idioma = "es"
+activa = true
+
+[[google]]
+nombre = "Google News: empresas argentinas"
+consulta = '"Grupo Galicia" OR "Banco Galicia" OR YPF OR "Mercado Libre" when:2d'
+idioma = "es"
+activa = true
+
+[[google]]
+nombre = "Google News: Fed y tasas"
+consulta = '"Federal Reserve" OR FOMC OR Powell rates when:2d'
+idioma = "en"
+activa = true
+
+[[google]]
+nombre = "Google News: Wall Street"
+consulta = '"stock market" OR "S&P 500" OR Nasdaq when:1d'
+idioma = "en"
+activa = true
+
+[[google]]
+nombre = "Google News: cripto en castellano"
+consulta = 'bitcoin OR criptomonedas OR ethereum when:2d'
+idioma = "es"
+activa = true

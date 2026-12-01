@@ -152,8 +152,12 @@ def respaldo_semanal(d):
 
 
 # ---------------------------------------------------------------- redacción
-def redactar(tipo, datos, usar_claude=True):
-    """(texto, detalle). tipo = 'diario' | 'semanal'."""
+FIRMA = "— Redactado por Claude con los datos del laboratorio."
+
+
+def redactar(tipo, datos, usar_claude=True, extra=""):
+    """(texto, detalle). tipo = 'diario' | 'semanal'. extra: líneas armadas por código (p. ej. noticias) que van
+    al final del cuerpo, ANTES de la firma o de la nota de resumen automático. No pasan por Claude."""
     sistema = (SISTEMA_DIARIO if tipo == "diario" else SISTEMA_SEMANAL) + FORMATO
     texto, detalle = (None, "pedido sin Claude") if not usar_claude else claude_redactar(sistema, datos)
     if texto:
@@ -166,9 +170,10 @@ def redactar(tipo, datos, usar_claude=True):
     if texto:
         if AVISO_FIJO.lower()[:30] not in texto.lower():
             texto += "\n\n" + AVISO_FIJO
-        texto += "\n\n— Redactado por Claude con los datos del laboratorio."
+        texto += ("\n\n" + extra if extra else "") + "\n\n" + FIRMA
     else:
-        texto = (respaldo_diario(datos) if tipo == "diario" else respaldo_semanal(datos)) + f"\n\n(Resumen automático sin IA: {detalle})"
+        texto = ((respaldo_diario(datos) if tipo == "diario" else respaldo_semanal(datos))
+                 + ("\n\n" + extra if extra else "") + f"\n\n(Resumen automático sin IA: {detalle})")
     return texto, detalle
 
 

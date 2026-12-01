@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from comun import (ANIO, AVISAN, CODIGOS, INFORME_BASE, INICIO_REAL, LIBRO_JSON, NOMBRES, PLAZOS, REGISTRO,
-                   SIMULACION, UMBRAL_MUCHAS, detectar, guardar_json, leer_json)
+                   SIMULACION, UMBRAL_MUCHAS, detectar, grupo_analisis, guardar_json, leer_json)
 
 EVENTOS = os.path.join(REGISTRO, "eventos.csv")
 ESTADO = os.path.join(REGISTRO, "estado.json")
@@ -135,11 +135,14 @@ def guardar_eventos(ev):
     os.replace(EVENTOS + ".tmp", EVENTOS)
 
 
-def fila_evento(fecha, grupo, tk, patron, df):
+def fila_evento(fecha, grupo_datos, tk, patron, df):
+    """grupo_datos = carpeta de la serie (acciones/cripto). El evento se registra con el grupo de ANÁLISIS
+    (comun.GRUPO_ANALISIS: IBIT -> cripto), que decide el libro, el día de muchas señales y si avisa."""
+    grupo = grupo_analisis(grupo_datos, tk)
     e = esperado(grupo, patron)
-    b = base_media(grupo, tk, df)
-    f = {"id": f"{fecha.date()}|{grupo}|{tk}|{patron}", "fecha_senal": fecha, "grupo": grupo, "activo": tk,
-         "patron": patron, "nombre": NOMBRES[patron], "avisa": grupo == "acciones" and patron in AVISAN,
+    b = base_media(grupo_datos, tk, df)
+    f = {"id": f"{fecha.date()}|{grupo}|{tk}|{patron}", "fecha_senal": fecha, "grupo": grupo, "datos": grupo_datos,
+         "activo": tk, "patron": patron, "nombre": NOMBRES[patron], "avisa": grupo == "acciones" and patron in AVISAN,
          "estado_oficial": e["estado_oficial"], "registrado": pd.Timestamp.now().isoformat(timespec="seconds"),
          "fecha_entrada": pd.NaT, "precio_entrada": np.nan}
     for h in PLAZOS:
@@ -161,12 +164,18 @@ def marcar_muchas(ev):
     return ev
 
 
+def grupo_datos(r):
+    """Carpeta de la serie de un evento (columna 'datos'; los eventos viejos no la tienen: usan 'grupo')."""
+    d = r.get("datos")
+    return d if isinstance(d, str) and d else r["grupo"]
+
+
 def completar(ev, series, hoy):
     """Completa entrada (cierre de t+1) y verifica plazos vencidos. Devuelve (ev, lista de verificaciones nuevas)."""
     nuevas = []
     hoy_s = str(pd.Timestamp(hoy).date())
     for i, r in ev.iterrows():
-        df = series.get(f"{r['grupo']}/{r['activo']}")
+        df = series.get(f"{grupo_datos(r)}/{r['activo']}")
         if df is None:
             continue
         idx = df.index

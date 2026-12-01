@@ -38,6 +38,17 @@ PLAZOS = [5, 10, 20, 60]
 ANIO = {"cripto": 365, "acciones": 252}            # igual que investigacion/medir.py
 GRUPOS = ("acciones", "cripto")
 
+# Grupo de DATOS (carpeta datos/<grupo>/, fuente y calendario: acciones = Yahoo y ruedas de bolsa, cripto = Binance
+# todos los días) vs grupo de ANÁLISIS (qué parte del libro usa, con qué activos se cuenta el "día de muchas
+# señales" y si genera aviso). Casi siempre coinciden. IBIT es el ETF de bitcoin: sus datos son de bolsa (Yahoo,
+# 252 ruedas por año para los patrones) pero se analiza como cripto. Fijado el 2026-11-30. Sacar IBIT del libro de
+# acciones no cambia ningún estado oficial ni filtro (máximo 0,06 pp de exceso): ver informes/2026-11-30_sin_ibit/.
+GRUPO_ANALISIS = {"IBIT": "cripto"}
+
+
+def grupo_analisis(grupo_datos, tk):
+    return GRUPO_ANALISIS.get(tk, grupo_datos)
+
 # Qué genera mensaje (solo acciones). El resto se registra igual, en silencio.
 COMPRA = ["P2", "P10", "P13"]          # candidatos de compra según el libro
 NO_COMPRAR = ["P6", "P11", "P12"]      # "no comprar todavía"
@@ -148,13 +159,14 @@ def _claude_bin():
     return b if os.path.isfile(b) else (shutil.which("claude") or "")
 
 
-def claude_redactar(sistema, datos, timeout=300):
+def claude_redactar(sistema, datos, timeout=300, modelo=None):
     """(texto | None, detalle). Claude sin herramientas, sin conectores, en carpeta vacía y sin variables
-    del sistema: solo ve el JSON que le pasamos (nunca tokens ni .env)."""
+    del sistema: solo ve el JSON que le pasamos (nunca tokens ni .env).
+    modelo: None = CLAUDE_MODELO del .env (sonnet por defecto; lo usan la redacción diaria y semanal)."""
     binario = _claude_bin()
     if not binario:
         return None, "no encontré el programa claude"
-    modelo = os.environ.get("CLAUDE_MODELO", "sonnet").strip()
+    modelo = (modelo or os.environ.get("CLAUDE_MODELO", "sonnet")).strip()
     entorno = {"HOME": os.path.expanduser("~"), "USER": os.environ.get("USER", ""),
                "LANG": os.environ.get("LANG", "C.UTF-8"),
                "PATH": os.path.dirname(binario) + ":/usr/local/bin:/usr/bin:/bin",

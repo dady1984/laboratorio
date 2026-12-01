@@ -1,0 +1,365 @@
+# Reglas para saber de qué activo (o categoría) habla un titular. Las aplica sistema/noticias.py sobre
+# título + comienzo de la bajada. Son reglas fijas: la IA (Claude) NO decide los activos.
+#
+#   nombre:   cómo se muestra
+#   palabras: frases que se buscan SIN distinguir mayúsculas ni acentos, como palabra entera
+#             ("apple" no encuentra "pineapple"; "s&p 500" vale tal cual)
+#   exactas:  se buscan distinguiendo mayúsculas, como palabra entera. Para tickers y nombres que también son
+#             palabras comunes ("Visa", "AMD"). Además, siempre vale "$TICKER" y "(NYSE: TICKER)".
+#   regex:    (opcional) expresiones regulares de Python, distinguiendo mayúsculas, para casos difíciles.
+#
+# El universo es el del laboratorio (56 acciones/ETFs, IBIT incluido, + 7 criptos; datos/manifiesto.json).
+# Si un ticker del universo no está acá, solo se detecta por "$TICKER" o "(NASDAQ: TICKER)".
+
+[activos.AAPL]
+nombre = "Apple"
+palabras = ["apple", "iphone", "tim cook"]
+exactas = ["AAPL"]
+
+[activos.ACN]
+nombre = "Accenture"
+palabras = ["accenture"]
+exactas = ["ACN"]
+
+[activos.ADBE]
+nombre = "Adobe"
+palabras = ["adobe"]
+exactas = ["ADBE"]
+
+[activos.ALAB]
+nombre = "Astera Labs"
+palabras = ["astera labs"]
+exactas = ["ALAB"]
+
+[activos.AMD]
+nombre = "AMD"
+palabras = ["advanced micro devices", "lisa su"]
+exactas = ["AMD"]
+
+[activos.AMZN]
+nombre = "Amazon"
+palabras = ["amazon", "aws", "jassy"]
+exactas = ["AMZN"]
+
+[activos.ASML]
+nombre = "ASML"
+palabras = ["asml"]
+exactas = []
+
+[activos.ASTS]
+nombre = "AST SpaceMobile"
+palabras = ["ast spacemobile", "spacemobile"]
+exactas = ["ASTS"]
+
+[activos.BA]
+nombre = "Boeing"
+palabras = ["boeing"]
+exactas = []
+
+[activos.BABA]
+nombre = "Alibaba"
+palabras = ["alibaba"]
+exactas = ["BABA"]
+
+[activos.BB]
+nombre = "BlackBerry"
+palabras = ["blackberry"]
+exactas = []
+
+[activos.BBD]
+nombre = "Bradesco"
+palabras = ["bradesco"]
+exactas = ["BBD"]
+
+[activos.BKNG]
+nombre = "Booking Holdings"
+palabras = ["booking holdings", "booking.com"]
+exactas = ["BKNG"]
+
+[activos.BRK-B]
+nombre = "Berkshire Hathaway"
+palabras = ["berkshire", "warren buffett", "buffett"]
+exactas = ["BRK.B", "BRK-B"]
+
+[activos.CEG]
+nombre = "Constellation Energy"
+palabras = ["constellation energy"]
+exactas = ["CEG"]
+
+[activos.COST]
+nombre = "Costco"
+palabras = ["costco"]
+exactas = []
+
+[activos.CRM]
+nombre = "Salesforce"
+palabras = ["salesforce", "benioff"]
+exactas = ["CRM"]
+
+[activos.CVX]
+nombre = "Chevron"
+palabras = ["chevron"]
+exactas = ["CVX"]
+
+[activos.DIA]
+nombre = "ETF Dow Jones (DIA)"
+palabras = ["dow jones", "the dow", "el dow"]
+exactas = ["DJIA"]
+
+[activos.EEM]
+nombre = "ETF mercados emergentes (EEM)"
+palabras = ["emerging markets", "mercados emergentes"]
+exactas = ["EEM"]
+
+[activos.EWZ]
+nombre = "ETF Brasil (EWZ)"
+palabras = ["bovespa", "ibovespa", "bolsa de brasil", "bolsa de san pablo", "bolsa de sao paulo", "brazilian stocks"]
+exactas = ["EWZ"]
+
+[activos.GGAL]
+nombre = "Grupo Galicia"
+palabras = ["galicia"]
+exactas = ["GGAL"]
+
+[activos.GLD]
+nombre = "ETF oro (GLD)"
+palabras = ["oro", "gold", "gold price", "precio del oro"]
+exactas = ["GLD"]
+
+[activos.GOOGL]
+nombre = "Alphabet (Google)"
+palabras = ["google", "alphabet", "youtube", "waymo", "sundar pichai"]
+exactas = ["GOOGL", "GOOG"]
+
+[activos.IBIT]
+nombre = "ETF bitcoin (IBIT)"
+palabras = ["ishares bitcoin", "bitcoin etf", "bitcoin etfs", "etf de bitcoin", "etfs de bitcoin", "spot bitcoin etf"]
+exactas = ["IBIT"]
+
+[activos.IWM]
+nombre = "ETF Russell 2000 (IWM)"
+palabras = ["russell 2000", "small caps", "small-cap stocks"]
+exactas = ["IWM"]
+
+[activos.JNJ]
+nombre = "Johnson & Johnson"
+palabras = ["johnson & johnson", "johnson and johnson", "j&j"]
+exactas = ["JNJ"]
+
+[activos.JPM]
+nombre = "JPMorgan"
+palabras = ["jpmorgan", "jp morgan", "j.p. morgan", "jamie dimon"]
+exactas = ["JPM"]
+
+[activos.KO]
+nombre = "Coca-Cola"
+palabras = ["coca-cola", "coca cola"]
+exactas = []
+
+[activos.MA]
+nombre = "Mastercard"
+palabras = ["mastercard"]
+exactas = []
+
+[activos.MCD]
+nombre = "McDonald's"
+palabras = ["mcdonald's", "mcdonalds", "mcdonald"]
+exactas = ["MCD"]
+
+[activos.MELI]
+nombre = "Mercado Libre"
+palabras = ["mercado libre", "mercadolibre", "mercado pago", "marcos galperin", "galperin"]
+exactas = ["MELI"]
+
+[activos.META]
+nombre = "Meta"
+palabras = ["meta platforms", "facebook", "instagram", "whatsapp", "zuckerberg"]
+exactas = ["META"]
+regex = ["\\bMeta\\b(?! de\\b| del\\b| fiscal\\b| de inflaci)"]   # "Meta de inflación" no es la empresa
+
+[activos.MSFT]
+nombre = "Microsoft"
+palabras = ["microsoft", "satya nadella", "azure"]
+exactas = ["MSFT"]
+
+[activos.NFLX]
+nombre = "Netflix"
+palabras = ["netflix"]
+exactas = ["NFLX"]
+
+[activos.NKE]
+nombre = "Nike"
+palabras = ["nike"]
+exactas = ["NKE"]
+
+[activos.NOW]
+nombre = "ServiceNow"
+palabras = ["servicenow"]
+exactas = []
+
+[activos.NU]
+nombre = "Nu Holdings (Nubank)"
+palabras = ["nubank", "nu holdings"]
+exactas = []
+
+[activos.NVDA]
+nombre = "Nvidia"
+palabras = ["nvidia", "jensen huang"]
+exactas = ["NVDA"]
+
+[activos.ORCL]
+nombre = "Oracle"
+palabras = ["oracle", "larry ellison"]
+exactas = ["ORCL"]
+
+[activos.PEP]
+nombre = "PepsiCo"
+palabras = ["pepsico", "pepsi"]
+exactas = []
+
+[activos.PFE]
+nombre = "Pfizer"
+palabras = ["pfizer"]
+exactas = ["PFE"]
+
+[activos.PG]
+nombre = "Procter & Gamble"
+palabras = ["procter & gamble", "procter and gamble", "p&g"]
+exactas = []
+
+[activos.PYPL]
+nombre = "PayPal"
+palabras = ["paypal"]
+exactas = ["PYPL"]
+
+[activos.QQQ]
+nombre = "ETF Nasdaq 100 (QQQ)"
+palabras = ["nasdaq", "nasdaq 100", "nasdaq-100"]
+exactas = ["QQQ"]
+
+[activos.SPY]
+nombre = "ETF S&P 500 (SPY)"
+palabras = ["s&p 500", "s&p500", "sp500"]   # "s&p" solo no: confunde con "S&P Merval"
+exactas = ["SPY"]
+
+[activos.TSLA]
+nombre = "Tesla"
+palabras = ["tesla"]
+exactas = ["TSLA"]
+
+[activos.UBER]
+nombre = "Uber"
+palabras = ["uber"]
+exactas = []
+
+[activos.V]
+nombre = "Visa"
+palabras = ["visa inc"]
+exactas = ["Visa"]
+
+[activos.VIG]
+nombre = "ETF dividendos (VIG)"
+palabras = ["vanguard dividend appreciation"]
+exactas = ["VIG"]
+
+[activos.WMT]
+nombre = "Walmart"
+palabras = ["walmart"]
+exactas = ["WMT"]
+
+[activos.XLE]
+nombre = "ETF energía (XLE)"
+palabras = ["energy select sector", "energy stocks", "acciones energeticas"]
+exactas = ["XLE"]
+
+[activos.XLF]
+nombre = "ETF financieras (XLF)"
+palabras = ["financial select sector", "bank stocks", "acciones de bancos"]
+exactas = ["XLF"]
+
+[activos.XLK]
+nombre = "ETF tecnología (XLK)"
+palabras = ["technology select sector", "tech stocks", "acciones tecnologicas"]
+exactas = ["XLK"]
+
+[activos.XOM]
+nombre = "Exxon Mobil"
+palabras = ["exxon", "exxonmobil", "exxon mobil"]
+exactas = ["XOM"]
+
+[activos.YPF]
+nombre = "YPF"
+palabras = ["ypf", "vaca muerta"]
+exactas = []
+
+# ------------------------------------------------------------------ cripto
+[activos.BTC]
+nombre = "Bitcoin"
+palabras = ["bitcoin", "btc"]
+exactas = []
+
+[activos.ETH]
+nombre = "Ethereum"
+palabras = ["ethereum", "ether"]
+exactas = ["ETH"]
+
+[activos.SOL]
+nombre = "Solana"
+palabras = ["solana"]
+exactas = ["SOL"]
+
+[activos.XRP]
+nombre = "XRP"
+palabras = ["xrp", "ripple"]
+exactas = []
+
+[activos.BNB]
+nombre = "BNB"
+palabras = ["bnb", "binance coin"]
+exactas = []
+
+[activos.ADA]
+nombre = "Cardano"
+palabras = ["cardano"]
+exactas = ["ADA"]
+
+[activos.DOGE]
+nombre = "Dogecoin"
+palabras = ["dogecoin", "doge"]
+exactas = []
+
+# ------------------------------------------------------------------ categorías
+[categorias.MERCADO_USA]
+nombre = "mercado de EE.UU."
+palabras = ["wall street", "s&p 500", "nasdaq", "dow jones", "nyse", "russell 2000", "stock market",
+            "stocks", "us stocks", "u.s. stocks", "equities", "bolsa de nueva york", "acciones estadounidenses",
+            "acciones de ee.uu.", "mercado estadounidense", "treasury yields", "bonos del tesoro"]
+exactas = []
+
+[categorias.ARGENTINA]
+nombre = "economía y mercado argentino"
+palabras = ["argentina", "argentino", "argentinos", "argentinas", "merval", "s&p merval", "byma", "riesgo pais",
+            "bcra", "banco central de la republica", "indec", "caputo", "milei", "cedear", "cedears",
+            "bonos argentinos", "bonares", "adrs argentinos", "adr argentinos", "licitacion del tesoro",
+            "reservas del bcra", "plazo fijo", "lecap", "lecaps", "cnv"]
+exactas = []
+
+[categorias.DOLAR_CCL]
+nombre = "dólar y CCL"
+palabras = ["ccl", "contado con liqui", "contado con liquidacion", "dolar mep", "dolar blue", "dolar oficial",
+            "dolar mayorista", "dolar ccl", "dolar tarjeta", "brecha cambiaria", "tipo de cambio", "cepo",
+            "bandas cambiarias", "banda cambiaria", "el dolar"]
+exactas = ["MEP"]
+
+[categorias.FED_TASAS]
+nombre = "Fed y tasas de EE.UU."
+palabras = ["fed", "federal reserve", "reserva federal", "powell", "fomc", "rate cut", "rate cuts", "rate hike",
+            "rate hikes", "interest rates", "interest rate", "treasury yields", "10-year yield", "bond yields",
+            "tasas de la fed", "recorte de tasas", "suba de tasas", "baja de tasas", "rendimiento del bono del tesoro"]
+exactas = []
+
+[categorias.CRIPTO_GENERAL]
+nombre = "cripto en general"
+palabras = ["crypto", "cryptocurrency", "cryptocurrencies", "cripto", "criptomoneda", "criptomonedas",
+            "criptoactivos", "stablecoin", "stablecoins", "blockchain", "altcoin", "altcoins", "defi", "web3"]
+exactas = []

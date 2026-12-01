@@ -7,6 +7,9 @@
 4. Verifica predicciones vencidas: retorno real, exceso contra la base del activo y si acertó el signo.
 5. Marca "día de muchas señales" (umbral fijo en comun.UMBRAL_MUCHAS).
 6. Manda mensaje solo si pasó algo relevante (ver comun.AVISAN). Los domingos, informe semanal.
+   Noticias (sistema/noticias.py): a cada evento nuevo le agrega el resumen de noticias de ese activo (24 h y 7 días,
+   solo noticias capturadas ANTES de la señal); el mensaje suma una línea con las de los activos que dieron señal y
+   avisa si la recolección no corrió en 6 h. El semanal suma la sección "Noticias" con la auditoría de Claude.
 7. healthchecks: ping al terminar bien, /fail si falla (HC_URL en .env; vacío = desactivado).
 
 Uso:
@@ -34,6 +37,7 @@ from comun import (AVISAN, AVISO_SIMULACION, ESTADO_DIR, GRUPOS, PLAZOS, PRUEBAS
                    guardar_json, leer_json, log, ping_salud, telegram)
 import datos_diarios as D
 import mensajes as M
+import noticias as N
 import registro as R
 
 ARG = ZoneInfo("America/Buenos_Aires")
@@ -123,6 +127,60 @@ def datos_del_dia(ev, ids, verifs, hoy, errores):
     }
 
 
+# ---------------------------------------------------------------- noticias
+COLS_NOTICIAS = ["noticias_24h_n", "noticias_24h_clasif", "noticias_24h_tono", "noticias_24h_temas",
+                 "noticias_7d_n", "noticias_7d_clasif", "noticias_7d_tono", "noticias_7d_temas", "noticias_cobertura"]
+
+
+def agregar_noticias(ev, ids):
+    """Completa las columnas de noticias de los eventos de hoy que todavía no las tienen. Solo cuentan noticias
+    capturadas antes del cierre de la señal (así un evento registrado tarde no 've' noticias posteriores).
+    Si no hay base de noticias, deja las columnas vacías y sigue."""
+    if not len(ev) or not ids:
+        return ev
+    for c in COLS_NOTICIAS:
+        if c not in ev:
+            ev[c] = None
+    ev[COLS_NOTICIAS] = ev[COLS_NOTICIAS].astype(object)
+    try:
+        con = N.conectar(solo_lectura=True)
+    except Exception as e:                                           # noqa: BLE001
+        log(f"noticias: no pude abrir la base ({e})")
+        return ev
+    if con is None:
+        return ev
+    try:
+        quiero = set(ids)
+        for i, r in ev.iterrows():
+            # también si falta la cobertura (eventos registrados antes de que existiera esa columna). Recalcular es
+            # seguro: solo cuentan titulares capturados antes de la señal, así que el conteo no cambia con el tiempo.
+            if r["id"] in quiero and (pd.isna(r.get("noticias_7d_n")) or pd.isna(r.get("noticias_cobertura"))):
+                for k, v in N.resumen_evento(con, R.grupo_datos(r), r["activo"], pd.Timestamp(r["fecha_senal"])).items():
+                    ev.at[i, k] = v
+    except Exception as e:                                           # noqa: BLE001
+        log(f"noticias: no pude resumir ({type(e).__name__}: {e})")
+    finally:
+        con.close()
+    return ev
+
+
+def noticias_de_senales(ev, ids):
+    """Resumen de noticias de los eventos que van en el mensaje (acciones con P2/P10/P13/P6/P11/P12)."""
+    if not len(ev) or not ids or "noticias_7d_n" not in ev:
+        return []
+    x = ev[ev["id"].isin(ids) & (ev["grupo"] == "acciones") & ev["patron"].isin(AVISAN)]
+    out = []
+    for _, r in x.iterrows():
+        e = {"activo": r["activo"], "grupo": r["grupo"], "patron": r["patron"], "fecha": str(pd.Timestamp(r["fecha_senal"]).date())}
+        for c in COLS_NOTICIAS:
+            v = r.get(c)
+            e[c] = None if (v is None or (isinstance(v, float) and v != v)) else v
+        for c in ("noticias_7d_n", "noticias_24h_n", "noticias_7d_clasif", "noticias_24h_clasif"):
+            e[c] = None if e[c] is None else int(e[c])
+        out.append(e)
+    return out
+
+
 def relevante(d):
     return bool(d["candidatos_de_compra"] or d["no_comprar_todavia"] or d["predicciones_vencidas"])
 
@@ -201,7 +259,14 @@ def correr(prueba=False, domingo=False, sin_datos=False, usar_claude=True, envia
     ini = R.inicio()
     ev, estado, ids, verifs = paso(series, ev, dict(estado), hoy, solo_ultimo=prueba,
                                    desde_inicio=None if prueba else pd.Timestamp(ini["inicio"]))
+    ev = agregar_noticias(ev, ids)
     d = datos_del_dia(ev, ids, verifs, hoy, errores)
+    d["_noticias"] = noticias_de_senales(ev, ids)          # va con "_": no se le pasa a Claude
+    try:
+        salud_ok, salud_txt = N.salud()
+    except Exception as e:                                           # noqa: BLE001  (las noticias nunca frenan la corrida)
+        salud_ok, salud_txt = False, f"⚠️ Noticias: no pude revisar la recolección ({type(e).__name__})"
+    d["_salud_noticias"] = salud_txt
     hay = relevante(d)
     log(f"día {hoy.date()}: {len(ids)} eventos, {len(d['_todas_las_vencidas'])} verificaciones, relevante={hay}")
 
@@ -209,10 +274,18 @@ def correr(prueba=False, domingo=False, sin_datos=False, usar_claude=True, envia
     if solo_semanal:
         detalle = "mensaje diario omitido (--solo-semanal)"
     elif hay or prueba:
-        texto, detalle = M.redactar("diario", para_claude(d), usar_claude)
+        try:
+            activa = N.cfg_clasificacion()["activa"]
+        except Exception:                                            # noqa: BLE001
+            activa = False
+        extra = "\n".join(x for x in (N.linea_mensaje(d["_noticias"], activa), salud_txt) if x)
+        texto, detalle = M.redactar("diario", para_claude(d), usar_claude, extra=extra)
         if prueba:
             texto = ((f"⚠️ {AVISO_SIMULACION}\n" if SIMULACION else "") + "🧪 PRUEBA — así se vería el mensaje de hoy" +
                      ("" if hay else " (en una corrida real NO se mandaría: no hubo nada relevante)") + "\n\n" + texto)
+        _enviar(texto, enviar)
+    elif not salud_ok:                       # sin mensaje del día, pero la recolección de noticias está caída: avisar igual
+        texto, detalle = f"🧪 Laboratorio · {hoy.date()}\n{salud_txt}", "solo aviso de noticias (nada relevante en patrones)"
         _enviar(texto, enviar)
     log(f"mensaje: {detalle}")
 
@@ -232,14 +305,21 @@ def correr(prueba=False, domingo=False, sin_datos=False, usar_claude=True, envia
         # en prueba, el semanal se arma con lo guardado (no con los eventos del día que la prueba armó en memoria)
         ds = datos_semana(R.leer_eventos() if prueba else ev, dom)
         txt, det = M.redactar("semanal", ds, usar_claude)
+        carpeta = os.path.join(PRUEBAS, "salidas") if prueba else SEMANAL
+        nombre = f"semanal_{dom.date()}_{time.strftime('%H%M%S')}" if prueba else str(dom.date())
+        try:
+            txt += "\n\n" + N.seccion_semanal((dom - pd.Timedelta(days=6)).date(), dom.date(), auditar_con_claude=usar_claude,
+                                               guardar_en=(os.path.join(carpeta, nombre + "_auditoria_noticias.json") if prueba
+                                                           else os.path.join(N.AUDITORIAS, f"{dom.date()}.json")))
+        except Exception as e:                                       # noqa: BLE001
+            log(f"noticias semanal falló: {type(e).__name__}: {e}")
+            txt += f"\n\n📰 Noticias: no pude armar la sección ({type(e).__name__})"
         if prueba:
             txt = ("🧪 PRUEBA — informe semanal" + (" de una simulación" if SIMULACION else " (registro real)")
                    + "\n\n" + txt)
         log(f"informe semanal: {det}")
         _enviar(txt, enviar)
-        carpeta = os.path.join(PRUEBAS, "salidas") if prueba else SEMANAL
         os.makedirs(carpeta, exist_ok=True)
-        nombre = f"semanal_{dom.date()}_{time.strftime('%H%M%S')}" if prueba else str(dom.date())
         with open(os.path.join(carpeta, nombre + ".txt"), "w", encoding="utf-8") as f:
             f.write(txt + "\n")
         guardar_json(os.path.join(carpeta, nombre + "_datos.json"), ds)

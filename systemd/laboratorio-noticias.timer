@@ -1,0 +1,12 @@
+[Unit]
+Description=Laboratorio: noticias cada 2 horas
+
+[Timer]
+OnCalendar=*-*-* 00/2:05:00
+# si la Pi estaba apagada, corre apenas vuelve
+Persistent=true
+RandomizedDelaySec=120
+Unit=laboratorio-noticias.service
+
+[Install]
+WantedBy=timers.target
