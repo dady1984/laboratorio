@@ -17,6 +17,7 @@ from comun import guardar_json, log
 import bots as B
 import mensajes as M
 import noticias as N
+import universo as U
 
 PARTES = {"bots": "🤖 Bots en detalle", "lab": "🧪 Laboratorio en detalle", "noticias": "📰 Noticias en detalle"}
 
@@ -27,6 +28,7 @@ def _lab_resumido(ds):
             "eventos_semana": {"total": ev["total"], "por_patron": ev["por_patron"],
                                "importantes": [{k: e[k] for k in ("fecha", "activo", "patron", "nombre", "tipo",
                                                                   "estado_oficial_libro")} for e in ev["importantes"][:25]]},
+            "cripto_nuevas_fuera_de_la_base": ds.get("cripto_nuevas_fuera_de_la_base"),
             "verificadas_semana": {"total": ds["verificadas_semana"]["total"],
                                    "aciertos": ds["verificadas_semana"]["aciertos"]},
             "tabla_acumulada": ds["tabla_acumulada"],
@@ -101,6 +103,12 @@ def informe(dom, ds, usar_claude=True, guardar_auditoria=None):
     datos["comparacion_justa"] = db.get("comparacion_justa", {"error": "sin datos de los bots"})
 
     datos["laboratorio"] = _lab_resumido(ds) if ds else {"error": "no pude armar los datos del laboratorio"}
+    try:                                   # monedas sumadas esta semana (revisión mensual de la whitelist del bot de 15)
+        nov = U.novedades(desde_dia, hasta_dia)
+    except Exception as e:                                           # noqa: BLE001
+        nov = {"altas": [], "pendientes": {}, "error": f"no pude leer el estado ({type(e).__name__})"}
+    if nov["altas"]:
+        datos["laboratorio"]["monedas_sumadas_esta_semana"] = [a["moneda"] for a in nov["altas"]]
 
     try:
         nt = N.datos_semanales(desde_dia, hasta_dia, auditar_con_claude=usar_claude, guardar_en=guardar_auditoria)
@@ -121,6 +129,7 @@ def informe(dom, ds, usar_claude=True, guardar_auditoria=None):
     problemas = [f"⚠️ {b.get('nombre')}: {p}" for b in datos["bots"] for p in b.get("problemas", [])]
     if nt.get("alerta"):
         problemas.append(nt["alerta"])
+    problemas += U.lineas_informe(nov)
     if problemas:                          # se garantizan arriba de todo, diga lo que diga Claude
         texto = "\n".join(problemas) + "\n\n" + texto
 

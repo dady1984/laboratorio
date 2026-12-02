@@ -64,7 +64,10 @@ Si en los datos existe el campo "simulacion", la PRIMERA línea tiene que ser ex
 3. 🧪 Laboratorio, resumido: eventos de la semana (cuántos y cuáles importan), predicciones verificadas y cuántas
    acertaron, y cómo vienen los patrones hacia adelante (desde "acumulado_desde"). Las filas con "pocos_casos"
    no traen porcentajes: decí solo cuántos casos llevan y que con menos de 20 todavía no se comparan. Si la
-   tabla está vacía, decí que todavía no venció ninguna predicción.
+   tabla está vacía, decí que todavía no venció ninguna predicción. Las cripto nuevas
+   ("cripto_nuevas_fuera_de_la_base" y el grupo "cripto nuevas (fuera de la base)" de la tabla) van en una línea
+   aparte: son monedas del bot de 15 sumadas después del libro, con los mismos patrones; decí cuántos eventos
+   tuvieron y no las mezcles con las 7 originales.
 4. 📰 Noticias: cuántos titulares se guardaron y clasificaron, y los temas principales (sin inventar titulares).
 5. Última línea, empezando con "👀 Qué mirar la semana que viene:", usando SOLO "para_mirar": monedas cerca de
    cumplir la regla de compra de los bots y patrones cerca de llegar a 20 casos. Es para mirar, no para comprar.
@@ -152,11 +155,20 @@ def respaldo_diario(d):
     return "\n".join(L)
 
 
+def _lineas_nuevas(n):
+    if not n:
+        return []
+    return [f"- Cripto nuevas (fuera de la base histórica, aparte): {n['eventos_semana']} eventos"
+            + (f" en {', '.join(n['monedas_con_eventos'])}" if n["monedas_con_eventos"] else "")
+            + (f"; verificadas {n['verificadas_semana']} ({n['aciertos']} acertaron el signo)" if n.get("verificadas_semana") else "")]
+
+
 def respaldo_semanal(d):
     L = ([f"⚠️ {d['simulacion']}", ""] if d.get("simulacion") else []) + [
          f"📊 Laboratorio · informe semanal ({d['desde']} a {d['hasta']})", "",
          f"Eventos registrados: {d['eventos_semana']['total']} (en acciones que importan: {len(d['eventos_semana']['importantes'])})"]
     L += [f"- {e['activo']} {e['patron']} {e['nombre']} ({e['fecha']})" for e in d["eventos_semana"]["importantes"][:25]]
+    L += _lineas_nuevas(d.get("cripto_nuevas_fuera_de_la_base"))
     v = d["verificadas_semana"]
     L += ["", f"📏 Verificadas esta semana: {v['total']} ({v['aciertos']} acertaron el signo)"]
     L += ["", f"📚 Acumulado {d['acumulado_desde']}"]
@@ -212,6 +224,7 @@ def respaldo_unificado(d):
         L += ["", "🧪 Laboratorio",
               f"- Eventos: {lab['eventos_semana']['total']} (importantes: {len(lab['eventos_semana']['importantes'])}). "
               f"Verificadas: {v.get('total', 0)} ({v.get('aciertos', 0)} acertaron el signo)."]
+        L += _lineas_nuevas(lab.get("cripto_nuevas_fuera_de_la_base"))
         if not lab.get("tabla_acumulada"):
             L.append(f"- Acumulado {lab.get('acumulado_desde')}: todavía no venció ninguna predicción.")
         for t in lab.get("tabla_acumulada", [])[:12]:

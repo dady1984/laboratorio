@@ -163,10 +163,74 @@ def semanal_ok():
     print("semanal: OK (saldo, regla de compra, comparación, corte de mensajes, alerta de tono)")
 
 
+def cripto_ampliada_ok():
+    import tempfile
+    import universo as U
+    import diario as DI
+    # 1) la base no usa velas posteriores al corte
+    idx = pd.date_range("2024-01-01", periods=500, freq="D")
+    df = pd.DataFrame({"close": np.linspace(1, 2, 500)}, index=idx)
+    corte = idx[399]
+    futuro = df.copy()
+    futuro.iloc[400:, 0] = 1000.0                       # precios absurdos después del corte
+    assert U.calcular_base(df, corte)["base"] == U.calcular_base(futuro, corte)["base"]
+    assert U.calcular_base(futuro, corte)["hasta"] == str(corte.date())
+    # 2) las monedas sumadas usan la base guardada en el alta (hasta el día anterior)
+    m = D.manifiesto()
+    nuevas = [tk for tk, x in m["cripto"].items() if x.get("fuera_base")]
+    originales = [tk for tk, x in m["cripto"].items() if not x.get("fuera_base")]
+    assert set(originales) >= {"BTC", "ETH", "SOL", "XRP", "BNB", "ADA", "DOGE"}
+    for tk in nuevas:
+        b = json.load(open(U.ruta_base(tk), encoding="utf-8"))
+        assert b["hasta"] < m["cripto"][tk]["alta"], tk
+        assert R.base_media("cripto", tk)[20] == [x["media"] for x in b["base"] if x["plazo"] == 20][0]
+    # 3) muchas señales: las nuevas no cuentan ni marcan; acumulado aparte
+    f = pd.Timestamp("2026-12-05")
+    filas = [{"grupo": "cripto", "patron": "P3", "fecha_senal": f, "activo": a, "fuera_base": n}
+             for a, n in [("BTC", False), ("ETH", False), ("SOL", False), ("ZEC", True), ("SUI", True),
+                          ("PEPE", True), ("ENA", True), ("WLD", True)]]
+    ev = R.marcar_muchas(pd.DataFrame(filas))
+    assert not ev.muchas_senales.any() and list(ev.n_mismo_dia) == [3, 3, 3, 5, 5, 5, 5, 5]
+    ev = R.marcar_muchas(pd.concat([ev, pd.DataFrame([{**filas[0], "activo": "XRP"}])], ignore_index=True))
+    assert ev[~ev.fuera_base].muchas_senales.all() and not ev[ev.fuera_base].muchas_senales.any()
+    assert set(R.etiqueta_grupo(ev)) == {"cripto", R.ETIQUETA_NUEVAS}
+    # 4) una moneda nueva registra solo desde su alta (aunque la Pi no la haya procesado nunca)
+    if nuevas:
+        tk = nuevas[0]
+        serie = D.cargar("cripto", tk)
+        _, est, ids, _ = DI.paso({f"cripto/{tk}": serie}, pd.DataFrame(columns=["id"]), {}, pd.Timestamp("2026-12-01"),
+                                 desde_inicio=pd.Timestamp("2026-11-30"))
+        alta = m["cripto"][tk]["alta"]
+        assert all(i.split("|")[0] >= alta for i in ids), ids
+    # 5) revisión mensual: suma lo nuevo, nunca saca, una vez por mes; aviso en el informe
+    with tempfile.TemporaryDirectory() as t:
+        g_estado, g_wl, g_alta, g_man = U.ESTADO, U.whitelist_bot15, U.alta, U.D.manifiesto
+        sumadas = []
+        try:
+            U.ESTADO = os.path.join(t, "u.json")
+            U.whitelist_bot15 = lambda: (["BTC", "NUEVA", "CORTA"], None)      # sin ETH, SOL...: no se saca nada
+            U.D.manifiesto = lambda: {"cripto": {"BTC": {}, "ETH": {}}}
+            U.alta = lambda tk, hoy, ex=None: (sumadas.append(tk) or True, None) if tk == "NUEVA" else (False, "poca historia")
+            r = U.revisar(pd.Timestamp("2027-01-01"))
+            assert r["altas"] == ["NUEVA"] and "CORTA" in r["pendientes"] and sumadas == ["NUEVA"]
+            assert U.revisar(pd.Timestamp("2027-01-15")) is None                 # ya se revisó este mes
+            nov = U.novedades("2026-12-27", "2027-01-02")
+            txt = "\n".join(U.lineas_informe(nov))
+            assert "➕" in txt and "NUEVA" in txt and "CORTA" in txt
+            U.whitelist_bot15 = lambda: (None, "no pude leer el log")
+            r = U.revisar(pd.Timestamp("2027-02-01"))
+            assert r["error"] and U.revisar(pd.Timestamp("2027-02-02")) is not None   # con error se reintenta
+        finally:
+            U.ESTADO, U.whitelist_bot15, U.alta, U.D.manifiesto = g_estado, g_wl, g_alta, g_man
+    print(f"cripto ampliada: OK ({len(nuevas)} monedas fuera de la base; base sin futuro, conteo aparte, alta mensual)")
+
+
 def fechas_al_azar(n, semilla=2026):
     ev = pd.read_parquet(os.path.join(INFORME_BASE, "eventos.parquet"))
     m = D.manifiesto()
-    series = {f"{g}/{tk}": D.cargar(g, tk) for g in ("acciones", "cripto") for tk in m.get(g, {})}
+    # solo los activos de la investigación: las cripto sumadas después (fuera_base) no están en eventos.parquet
+    series = {f"{g}/{tk}": D.cargar(g, tk) for g in ("acciones", "cripto") for tk, x in m.get(g, {}).items()
+              if not x.get("fuera_base")}
     limite = min(df.index[-1] for df in series.values()) - pd.Timedelta(days=10)   # sin la última vela (pudo ser parcial)
     candidatas = sorted({d for df in series.values() for d in df.index if pd.Timestamp("2006-06-01") <= d <= limite})
     rng = np.random.default_rng(semilla)
@@ -200,6 +264,7 @@ def main():
     noticias_ok()
     grupos_ok()
     semanal_ok()
+    cripto_ampliada_ok()
     fallas = fechas_al_azar(3 if rapido else 30)
     print("OK: todas las pruebas pasaron" if not fallas else "FALLARON pruebas")
     return 1 if fallas else 0

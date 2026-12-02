@@ -1,6 +1,8 @@
 """Corrida diaria del laboratorio (la lanza el timer de systemd a las 21:30, hora argentina).
 
 1. Actualiza precios (cripto: velas cerradas; acciones: solo si hubo rueda). Si un activo falla, se anota y se sigue.
+   La primera corrida de cada mes suma las monedas nuevas de la whitelist del bot de 15 (universo.py; nunca saca).
+   Las cripto sumadas después del libro registran desde su alta, marcadas "fuera_base", y se cuentan aparte.
 2. Detecta P1..P18 en los días cerrados nuevos de cada activo (si la Pi estuvo apagada, se pone al día),
    con investigacion/patrones.py → detectar() sobre toda la historia (regla "una vez por episodio" idéntica).
 3. Registra cada evento con lo que espera el libro (5/10/20/60 ruedas). La entrada es el cierre de t+1.
@@ -42,6 +44,7 @@ import mensajes as M
 import noticias as N
 import registro as R
 import semanal as S
+import universo as U
 
 ARG = ZoneInfo("America/Buenos_Aires")
 DIAS = os.path.join(REGISTRO, "dias")
@@ -71,15 +74,24 @@ def paso(series, ev, estado, hoy, solo_ultimo=False, desde_inicio=None):
     solo_ultimo=True (modo prueba): toma solo el último día cerrado de cada activo, aunque ya esté registrado."""
     filas, ids_dia = [], []
     existentes = set(ev["id"]) if "id" in ev else set()
+    man = D.manifiesto()
     for clave, df in series.items():
         grupo, tk = clave.split("/")
         if len(df) < 2:
             continue
         ultimo = estado.get(clave)
-        desde = df.index[-2] if (solo_ultimo or ultimo is None) else pd.Timestamp(ultimo)
+        alta = U.alta_de(tk, man) if grupo == "cripto" else None     # cripto sumada después: cuenta desde su alta
+        if solo_ultimo:
+            desde = df.index[-2]
+        elif ultimo is not None:
+            desde = pd.Timestamp(ultimo)
+        else:
+            desde = alta - pd.Timedelta(days=1) if alta is not None else df.index[-2]
         for fecha, cod in R.detectar_desde(df, grupo, desde):
             if desde_inicio is not None and fecha < desde_inicio:
                 continue                    # antes del inicio del registro: no cuenta
+            if alta is not None and not solo_ultimo and fecha < alta:
+                continue                    # antes de que la moneda entrara al laboratorio: no cuenta
             f = R.fila_evento(fecha, grupo, tk, cod, df)
             ids_dia.append(f["id"])
             if f["id"] not in existentes:
@@ -208,14 +220,22 @@ def domingo_pendiente(hoy, ultima_corrida):
 def datos_semana(ev, hasta):
     ini = R.inicio()
     desde = hasta - pd.Timedelta(days=6)
-    sem = ev[(ev.fecha_senal >= desde) & (ev.fecha_senal <= hasta)] if len(ev) else ev
+    sem_todo = ev[(ev.fecha_senal >= desde) & (ev.fecha_senal <= hasta)] if len(ev) else ev
+    nueva = R.fuera_base_col(sem_todo) if len(sem_todo) else pd.Series(dtype=bool)
+    sem = sem_todo[~nueva] if len(sem_todo) else sem_todo       # las cripto nuevas se cuentan aparte (abajo)
+    sem_n = sem_todo[nueva] if len(sem_todo) else sem_todo
     imp = sem[(sem.grupo == "acciones") & sem.patron.isin(AVISAN)] if len(sem) else sem
-    ver, ok = [], 0
+    ver, ok, ver_n, ok_n = [], 0, 0, 0
     for h in PLAZOS:
         if len(ev) == 0 or f"verificado_{h}" not in ev:
             continue
         x = ev[ev[f"verificado_{h}"].astype(str).between(str(desde.date()), str(hasta.date()))]
-        for _, r in x.iterrows():
+        nx = R.fuera_base_col(x)
+        for (_, r), n in zip(x.iterrows(), nx):
+            if n:                                       # cripto nuevas: aparte
+                ver_n += 1
+                ok_n += int(r[f"acierto_{h}"] == 1)
+                continue
             ver.append(M.vencida_json(r, h))
             ok += int(r[f"acierto_{h}"] == 1)
     muchas = []
@@ -231,6 +251,13 @@ def datos_semana(ev, hasta):
                            "por_patron": [{"grupo": g, "patron": p, "nombre": M.NOMBRES[p], "veces": int(n)}
                                           for (g, p), n in (por_patron.items() if len(sem) else [])],
                            "importantes": [M.evento_json(r) for _, r in imp.iterrows()]},
+        "cripto_nuevas_fuera_de_la_base": {
+            "que_es": "monedas del bot de 15 sumadas después del libro; mismos patrones y reglas, contadas aparte",
+            "eventos_semana": int(len(sem_n)),
+            "por_patron": [{"patron": p, "nombre": M.NOMBRES[p], "veces": int(n)}
+                           for p, n in (sem_n.groupby("patron").size().items() if len(sem_n) else [])],
+            "monedas_con_eventos": sorted(sem_n["activo"].unique().tolist()) if len(sem_n) else [],
+            "verificadas_semana": ver_n, "aciertos": ok_n},
         "verificadas_semana": {"total": len(ver), "aciertos": ok,
                                "detalle_acciones_que_avisan": [v for v in ver if v["grupo"] == "acciones" and v["patron"] in AVISAN][:40]},
         "tabla_acumulada": M.tabla_json(R.acumulado(ev)),
@@ -253,6 +280,15 @@ def correr(prueba=False, domingo=False, sin_datos=False, usar_claude=True, envia
     errores = {}
     if not sin_datos:
         errores = D.actualizar()["errores"]
+        if not prueba:
+            try:                            # una vez por mes: monedas nuevas de la whitelist del bot de 15
+                r = U.revisar(hoy)
+                if r is not None:
+                    log(f"universo: revisión mensual: altas {r['altas'] or 'ninguna'}"
+                        + (f", pendientes {r['pendientes']}" if r["pendientes"] else "")
+                        + (f", error: {r['error']}" if r["error"] else ""))
+            except Exception as e:                                   # noqa: BLE001  (nunca frena la corrida)
+                log(f"universo: la revisión mensual falló: {type(e).__name__}: {e}")
     series = cargar_series()
     if not series:
         raise RuntimeError("no hay series de precios para leer")

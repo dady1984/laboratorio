@@ -16,6 +16,7 @@ import pandas as pd
 
 from comun import (ANIO, AVISAN, CODIGOS, INFORME_BASE, INICIO_REAL, LIBRO_JSON, NOMBRES, PLAZOS, REGISTRO,
                    SIMULACION, UMBRAL_MUCHAS, detectar, grupo_analisis, guardar_json, leer_json)
+import universo as U
 
 EVENTOS = os.path.join(REGISTRO, "eventos.csv")
 ESTADO = os.path.join(REGISTRO, "estado.json")
@@ -55,18 +56,50 @@ def esperado(grupo, patron):
 
 
 def base_media(grupo, tk, df=None):
-    """Retorno medio a h ruedas comprando cualquier día (la misma base que usó la investigación)."""
+    """Retorno medio a h ruedas comprando cualquier día (la misma base que usó la investigación).
+    Monedas cripto sumadas después (fuera de la base): la base guardada en el alta (universo.BASES), calculada solo
+    con velas hasta el día anterior al alta. Si no hay base guardada, se calcula con la serie CORTADA en esa misma
+    fecha (nunca con velas posteriores: eso sería usar información del futuro)."""
     clave = f"{grupo}/{tk}"
     if clave not in _bases:
-        b = leer_json(os.path.join(INFORME_BASE, "cache", f"{grupo}_{tk}_base.json"))
+        m = _manifiesto()
+        nueva = grupo == "cripto" and U.fuera_base(tk, m)
+        b = leer_json(U.ruta_base(tk) if nueva else os.path.join(INFORME_BASE, "cache", f"{grupo}_{tk}_base.json"))
         if b:
             _bases[clave] = {int(x["plazo"]): x["media"] for x in b["base"]}
-        elif df is not None:                     # activo sin base guardada: se calcula con la serie
-            c = df["close"]
-            _bases[clave] = {h: float((c.shift(-h) / c - 1).dropna().mean()) for h in PLAZOS}
+        elif df is not None:                     # activo sin base guardada: se calcula con la serie hasta el corte
+            corte = U.corte_base(tk, m) if grupo == "cripto" else pd.Timestamp(U.CORTE_ORIGINALES)
+            _bases[clave] = {int(x["plazo"]): x["media"] for x in U.calcular_base(df, corte, tk)["base"]}
         else:
             return {}
     return _bases[clave]
+
+
+def _manifiesto():
+    try:
+        return U.D.manifiesto()
+    except Exception:                                                # noqa: BLE001
+        return {}
+
+
+def es_nueva(grupo_datos, tk):
+    """True si el activo es una cripto sumada después del libro (fuera de la base histórica)."""
+    return grupo_datos == "cripto" and U.fuera_base(tk, _manifiesto())
+
+
+def fuera_base_col(ev):
+    """Columna fuera_base como bool (los eventos anteriores a la ampliación no la tienen: False)."""
+    if "fuera_base" not in ev:
+        return pd.Series(False, index=ev.index)
+    return ev["fuera_base"].map(lambda v: str(v).strip().lower() in ("true", "1", "1.0")).astype(bool)
+
+
+ETIQUETA_NUEVAS = "cripto nuevas (fuera de la base)"
+
+
+def etiqueta_grupo(ev):
+    """Grupo para contar: las cripto nuevas van aparte de las del libro."""
+    return pd.Series([ETIQUETA_NUEVAS if n else g for g, n in zip(ev["grupo"], fuera_base_col(ev))], index=ev.index)
 
 
 def historia():
@@ -142,6 +175,7 @@ def fila_evento(fecha, grupo_datos, tk, patron, df):
     e = esperado(grupo, patron)
     b = base_media(grupo_datos, tk, df)
     f = {"id": f"{fecha.date()}|{grupo}|{tk}|{patron}", "fecha_senal": fecha, "grupo": grupo, "datos": grupo_datos,
+         "fuera_base": es_nueva(grupo_datos, tk),
          "activo": tk, "patron": patron, "nombre": NOMBRES[patron], "avisa": grupo == "acciones" and patron in AVISAN,
          "estado_oficial": e["estado_oficial"], "registrado": pd.Timestamp.now().isoformat(timespec="seconds"),
          "fecha_entrada": pd.NaT, "precio_entrada": np.nan}
@@ -155,12 +189,16 @@ def fila_evento(fecha, grupo_datos, tk, patron, df):
 
 
 def marcar_muchas(ev):
-    """Cuenta cuántos activos del grupo tuvieron el mismo patrón el mismo día."""
+    """Cuenta cuántos activos del grupo tuvieron el mismo patrón el mismo día. Las cripto nuevas (fuera de la base)
+    se cuentan entre ellas y NUNCA marcan "día de muchas señales": el umbral de cripto (4) se fijó con las 7
+    originales + IBIT y así sigue significando lo mismo."""
     if ev.empty:
         return ev
-    k = ev.groupby(["grupo", "patron", "fecha_senal"])["activo"].transform("count")
+    nueva = fuera_base_col(ev)
+    ev["fuera_base"] = nueva
+    k = ev.assign(_n=nueva).groupby(["grupo", "_n", "patron", "fecha_senal"])["activo"].transform("count")
     ev["n_mismo_dia"] = k.astype(int)
-    ev["muchas_senales"] = [n >= UMBRAL_MUCHAS[g] for n, g in zip(k, ev["grupo"])]
+    ev["muchas_senales"] = [(not n) and k_ >= UMBRAL_MUCHAS[g] for k_, g, n in zip(k, ev["grupo"], nueva)]
     return ev
 
 
@@ -208,7 +246,7 @@ def acumulado(ev):
     filas = []
     if ev.empty or "patron" not in ev:
         return pd.DataFrame(filas)
-    for (grupo, patron), g in ev.groupby(["grupo", "patron"]):
+    for (grupo, patron), g in ev.assign(_g=etiqueta_grupo(ev)).groupby(["_g", "patron"]):
         for h in PLAZOS:
             v = g[g[f"acierto_{h}"].notna()]
             filas.append({"grupo": grupo, "patron": patron, "plazo": h, "eventos": len(g), "verificados": len(v),

@@ -1,7 +1,7 @@
 # Laboratorio de patrones
 
 Laboratorio de estadística que corre en una Raspberry Pi. Sigue 18 patrones de precio (P1–P18) en 55 acciones/ETFs
-y 7 criptomonedas, más IBIT (ETF de bitcoin: datos de bolsa, se analiza como cripto; ver `comun.GRUPO_ANALISIS`), y anota hacia adelante si lo que prometía la historia se cumple. **No es una recomendación de
+y 7 criptomonedas (más las del bot de 15 de Freqtrade, contadas aparte: ver "Cripto ampliada"), más IBIT (ETF de bitcoin: datos de bolsa, se analiza como cripto; ver `comun.GRUPO_ANALISIS`), y anota hacia adelante si lo que prometía la historia se cumple. **No es una recomendación de
 inversión.**
 
 - `investigacion/`: la investigación original. `patrones.py` tiene la **única** definición de P1–P18 (el sistema diario la importa).
@@ -28,7 +28,8 @@ inversión.**
 3. Registra cada evento con lo que espera el libro a 5/10/20/60 ruedas. La entrada es el cierre del día siguiente.
 4. Verifica las predicciones vencidas: retorno real, exceso contra la base del activo y si acertó el signo.
 5. El acumulado cuenta hacia adelante desde el 30/11/2026 y no compara contra lo prometido hasta tener 20 casos verificados.
-6. **Día de muchas señales**: el mismo patrón el mismo día en **10 o más acciones** (de 56) o **4 o más criptos** (de 7).
+6. **Día de muchas señales**: el mismo patrón el mismo día en **10 o más acciones** (de 56) o **4 o más criptos** (de las 7 originales; las cripto
+   sumadas después no cuentan para este aviso).
    Es ~el percentil 90 histórico; avisa de un día de crisis o euforia general.
 7. Manda mensaje **solo** si en acciones apareció P2, P10 o P13 (candidatos de compra según el libro), P6, P11 o P12
    ("no comprar todavía"), o si vencieron predicciones de esos patrones. El texto lo redacta Claude (`claude -p`, sin
@@ -73,6 +74,27 @@ inversión.**
 .venv/bin/python sistema/noticias.py --ver GGAL         # últimos titulares de un activo
 journalctl -u laboratorio-noticias -n 50 --no-pager
 ```
+
+## Cripto ampliada (monedas del bot de 15)
+
+Desde el 01/12/2026 el laboratorio sigue también las monedas de la whitelist del bot de 15 de Freqtrade que no
+estaban en el libro: ZEC, NEAR, UNI, SUI, PEPE, ENA, WLD, AVAX y TRX (`sistema/universo.py`).
+
+- **Mismos patrones y reglas** (P1–P18, mismo `detectar()`, mismas expectativas del libro de cripto). El libro
+  sigue congelado: no se recalcula ningún estado oficial.
+- **Fuera de la base histórica**: el libro de cripto se armó con las 7 originales. Por eso estas monedas quedan
+  marcadas (`"fuera_base": true` en `datos/manifiesto.json`, columna `fuera_base` en `registro/eventos.csv`) y se
+  cuentan aparte: grupo "cripto nuevas (fuera de la base)" en la tabla acumulada (con su propia regla de 20 casos)
+  y una línea aparte en el informe del domingo. No participan del "día de muchas señales".
+- **Base sin futuro**: la base de cada moneda (retorno medio comprando un día cualquiera, misma fórmula que
+  `investigacion/medir.py`) se calcula solo con velas hasta el día anterior a su alta (las de hoy: hasta el
+  30/11/2026) y se guarda en `informes/2026-12-01_cripto_ampliada/bases/`.
+- Sus eventos cuentan **desde la fecha de alta**. Cripto sigue en silencio: solo registro e informe del domingo.
+- **Revisión mensual**: en la primera corrida de cada mes se lee la última "Whitelist with N pairs" del log del bot
+  de 15 (solo lectura). Si hay una moneda nueva, se baja su historia completa de Binance, se calcula su base y se
+  suma. **Nunca se saca ninguna**, aunque salga del bot (para no cortar el seguimiento). Con menos de 365 días de
+  historia queda pendiente hasta el mes siguiente. Las altas, pendientes y errores salen arriba del informe del
+  domingo. Estado en `estado/universo_cripto.json`. A mano: `python sistema/universo.py --revisar`.
 
 ## Informe semanal unificado (domingos, 21:30)
 
