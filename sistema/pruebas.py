@@ -180,6 +180,7 @@ def semanal_ok():
     assert [x[0] for x in e] == [dt.date(2026, 12, 5), dt.date(2026, 12, 6)]
     assert e[0][1] == "Probé X; rechazado." and "\x1b" not in e[1][2] and "Vieja" not in "".join(x[2] for x in e)
     assert GE.entradas_de_la_semana("texto sin fechas", dt.date(2026, 11, 30), dt.date(2026, 12, 6)) is None
+    assert GE.entradas_de_la_semana("# Lecciones\n\n", dt.date(2026, 11, 30), dt.date(2026, 12, 6)) == []
     assert GE.lineas_citas({"bitacora": [], "lecciones": []}) == []
     print("semanal: OK (saldo, regla de compra, comparación, corte de mensajes, alerta de tono, auditoría, fuentes, "
           "gerente)")

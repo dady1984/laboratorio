@@ -70,7 +70,8 @@ def _fecha_en(linea, anio):
 
 def entradas_de_la_semana(texto, desde_dia, hasta_dia):
     """[(fecha, primera línea, texto)] de las entradas cuyo título (línea que empieza con #) tiene una fecha dentro de
-    [desde_dia, hasta_dia]. Lo que no se puede fechar no se usa. None si el texto no tiene ningún título con fecha."""
+    [desde_dia, hasta_dia]. Lo que no se puede fechar no se usa. [] si el archivo solo tiene títulos o está vacío;
+    None si tiene texto pero ningún título con fecha (no se puede separar)."""
     entradas, actual = [], None
     for linea in texto.splitlines():
         if linea.lstrip().startswith("#"):
@@ -85,7 +86,8 @@ def entradas_de_la_semana(texto, desde_dia, hasta_dia):
         if actual is not None:
             actual[1].append(linea)
     if not entradas:
-        return None
+        hay_texto = any(x.strip() and not x.lstrip().startswith("#") for x in texto.splitlines())
+        return None if hay_texto else []
     out = []
     for f, lineas in entradas:
         if desde_dia <= f <= hasta_dia:
@@ -158,9 +160,12 @@ def bloque(G, g, desde, hasta, ahora, cache, t0):
                  "sin saldo, operaciones ni bitácora")
         fila.update(B.comparacion({"monedas_desde_fecha": c.get("comparar_con", ["BTC/USDT"])}, g, None, t0, ahora, cache))
         return out, fila, citas
+    sin_base = False
     try:
         with open(meta, encoding="utf-8") as f:
-            exportado = B._utc(json.load(f)["exportado_utc"])
+            m = json.load(f)
+        sin_base = m.get("base") == "todavía no existe"
+        exportado = B._utc(m["exportado_utc"])
         edad = (ahora - exportado).total_seconds() / 3600
         out["copia_de_sus_datos"] = f"de hace {num(edad, 1)} horas"
         if edad > float(c.get("horas_copia_vieja", 3)):
@@ -175,12 +180,17 @@ def bloque(G, g, desde, hasta, ahora, cache, t0):
     out["lecciones_nuevas_en_la_semana"] = len(citas["lecciones"])
 
     try:
-        ops, arranque = B.leer_base(os.path.join(carpeta, "tradesv3_autonomo.sqlite"))
+        if sin_base:            # Freqtrade todavía no creó la base: no operó nunca (no es un problema)
+            ops, arranque = [], None
+            out["estrategia_aplicada"] = "sin estrategia aplicada todavía"
+        else:
+            ops, arranque = B.leer_base(os.path.join(carpeta, "tradesv3_autonomo.sqlite"))
     except Exception as e:                                           # noqa: BLE001
         P.append(f"no pude abrir la copia de su base ({type(e).__name__}: {str(e)[:80]})")
         fila.update(B.comparacion({"monedas_desde_fecha": c.get("comparar_con", ["BTC/USDT"])}, g, None, t0, ahora, cache))
         return out, fila, citas
-    out["arranco"] = B._fecha_txt(arranque.tz_convert(B.ARG)) if arranque is not None else "desconocido"
+    out["arranco"] = (B._fecha_txt(arranque.tz_convert(B.ARG)) if arranque is not None
+                      else "todavía no arrancó" if sin_base else "desconocido")
     out["operaciones_totales"] = len(ops)
     pares = sorted({o["pair"] for o in ops} | set(c.get("comparar_con", ["BTC/USDT"])))
     faltan = [p for p in pares if p not in cache]

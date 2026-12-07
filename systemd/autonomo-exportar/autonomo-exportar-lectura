@@ -8,6 +8,8 @@ Qué hace:
   - bitacora.md y lecciones.md de /home/gerente/autonomo: los lee COMO EL USUARIO gerente (runuser), así un enlace
     simbólico puesto por el gerente no puede hacer que root copie un archivo que el gerente no puede leer.
     Máximo 2 MB cada uno.
+  - Si la base todavía no existe (el gerente no aplicó ninguna estrategia), lo anota en exportado.json
+    ("base": "todavía no existe") y no es un error: sale con 0. Cualquier otro error sale con 1.
   - Lo deja en /srv/lectura/autonomo/ (root, 0755; archivos 0644), con exportado.json (hora y tamaños).
 No escribe nada en /srv/autonomo ni en /home/gerente. Si algo falla, lo dice en exportado.json y sale con error.
 """
@@ -70,11 +72,17 @@ def main():
             "archivos": {}, "errores": []}
     nuevos = {}
     with tempfile.TemporaryDirectory(prefix="autonomo-exportar-") as tmp:
-        try:
-            copia_base(tmp, os.path.join(tmp, "tradesv3_autonomo.sqlite"))
-            nuevos["tradesv3_autonomo.sqlite"] = os.path.join(tmp, "tradesv3_autonomo.sqlite")
-        except Exception as e:                                       # noqa: BLE001
-            meta["errores"].append(f"base: {type(e).__name__}: {e}")
+        if not os.path.lexists(BASE):
+            # normal mientras el gerente no aplicó ninguna estrategia (Freqtrade todavía no creó la base): no es error
+            meta["base"] = "todavía no existe"
+        else:
+            try:
+                copia_base(tmp, os.path.join(tmp, "tradesv3_autonomo.sqlite"))
+                nuevos["tradesv3_autonomo.sqlite"] = os.path.join(tmp, "tradesv3_autonomo.sqlite")
+                meta["base"] = "copiada"
+            except Exception as e:                                   # noqa: BLE001
+                meta["base"] = "error"
+                meta["errores"].append(f"base: {type(e).__name__}: {e}")
         for nombre in TEXTOS:
             try:
                 ruta = os.path.join(tmp, nombre)

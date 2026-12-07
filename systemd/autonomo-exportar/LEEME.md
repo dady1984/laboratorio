@@ -7,7 +7,10 @@ servicio de root copia cada hora a `/srv/lectura/autonomo/` lo único que el inf
 |---|---|---|
 | `tradesv3_autonomo.sqlite` | `/srv/autonomo/user_data/` | copia sin seguir enlaces + backup de sqlite (nunca abre la original) |
 | `bitacora.md`, `lecciones.md` | `/home/gerente/autonomo/` | leídos **como el usuario gerente** (máx. 2 MB) |
-| `exportado.json` | — | hora de la copia, tamaños y errores |
+| `exportado.json` | — | hora de la copia, tamaños, errores y `"base"`: `copiada`, `todavía no existe` o `error` |
+
+Si la base todavía no existe (el gerente no aplicó ninguna estrategia), no es un error: queda `"base": "todavía no
+existe"`, sale con 0 y el informe muestra "sin estrategia aplicada todavía". Cualquier otro error sale con 1.
 
 No escribe nada en `/srv/autonomo` ni en `/home/gerente`; systemd solo le deja escribir en `/srv/lectura/autonomo` y
 no tiene red. No se suma `david` al grupo `autonomo-lee`.
