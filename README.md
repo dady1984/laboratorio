@@ -10,7 +10,8 @@ inversión.**
   - `diario.py`: corrida diaria (precios → patrones → registro → verificación → aviso; domingos, informe semanal).
   - `bot.py`: bot de Telegram. `pruebas.py`: pruebas. `datos_diarios.py`, `registro.py`, `mensajes.py`, `comun.py`.
   - `noticias.py`: recolección y clasificación de noticias (timer aparte, cada 2 h).
-  - `semanal.py` + `bots.py`: informe semanal unificado (bots de Freqtrade, solo lectura + laboratorio + noticias).
+  - `semanal.py` + `bots.py` + `gerente.py`: informe semanal unificado (bots de Freqtrade y el autónomo del gerente,
+    solo lectura + laboratorio + noticias).
 - `config/`: `noticias_fuentes.toml` (fuentes RSS, fácil de editar), `noticias_activos.toml` (reglas de activos) y
   `bots.toml` (bots de Freqtrade del informe semanal: bases, logs, regla de compra y monedas de la comparación).
 - `PENDIENTES.md`: lo que queda anotado para la revisión mensual.
@@ -61,10 +62,15 @@ inversión.**
    lo que pasa más de 3 días en cola se descarta. Cada llamada queda en la tabla `llamadas_ia`.
    La IA local se probó y se descartó el 2026-11-30 (ningún modelo llegó al 75% en tono; Haiku dio 90%):
    `pruebas/modelos/` (fuera de git). Nunca se usa como reemplazo.
-5. Domingos: el informe semanal unificado resume "Noticias" (cantidad, fuentes que fallaron, temas, llamadas a Haiku por día),
-   "Revisá vos" (5 titulares al azar con su clasificación, para mirarlos a ojo) y
-   una **auditoría**: Sonnet clasifica 30 titulares al azar de la semana sin ver lo que dijo Haiku; se informa el %
-   de coincidencia en tono, tema y activo (este lo deciden las reglas). Detalle: `noticias/auditorias/AAAA-MM-DD.json`.
+5. Domingos: el informe semanal unificado resume "Noticias" (cantidad, temas, llamadas a Haiku por día; las fuentes
+   que fallaron van al resumen solo si fallaron en más del 5 % de las corridas o en las últimas 24 h, con cuántas
+   veces y cuándo; todas, en `/semanal noticias`), "Revisá vos" (5 titulares al azar con su clasificación, para
+   mirarlos a ojo) y una **auditoría** con Sonnet sobre 60 titulares al azar de la semana, sin ver lo que dijo Haiku:
+   los activos los decide a ciegas (audita las reglas) y el tono y el tema los decide con las MISMAS instrucciones y
+   los mismos activos que Haiku (`TONO_TEMA`/`SISTEMA_CLASIFICAR`). Se informa el % de coincidencia en tono (con su
+   intervalo del 95 %), los "opuestos" (uno dijo bueno y el otro malo), tema y activo. Detalle:
+   `noticias/auditorias/AAAA-MM-DD.json`. Prueba del 2026-12-06 (reglas de desempate descartadas):
+   `pruebas/tono_2026-12-06/` (fuera de git).
 
 ```bash
 .venv/bin/python sistema/noticias.py                    # lo que corre el timer
@@ -102,13 +108,20 @@ Reemplaza al semanal del laboratorio y al de Freqtrade (`~/trading/.../informe_s
 puede correr a mano). Lo arma `sistema/semanal.py` dentro de la corrida del domingo (o del lunes, si el domingo la Pi
 estaba apagada) y lo redacta Claude con el control de números inventados; si falla, va un resumen armado por código.
 
-1. **Los dos bots** (`sistema/bots.py`, `config/bots.toml`). **Solo lectura**: bases SQLite abiertas con `mode=ro`, de
+1. **Los bots** (`sistema/bots.py`, `config/bots.toml`). **Solo lectura**: bases SQLite abiertas con `mode=ro`, de
    los config solo claves sin secretos, `docker inspect` para ver si el contenedor corre y la última línea
    "Whitelist" del log para saber qué monedas usa. Velas diarias públicas de Binance. Por bot: operaciones de la
    semana, resultado de la semana y desde que arrancó, saldo simulado, exposición y, moneda por moneda, cuánto le
    falta para la regla de compra (medias 20/50; en el de 15, además la volatilidad de 30 días de F1).
-2. **Comparación justa**: los dos bots y "comprar y mantener" sus monedas en partes iguales (con la misma comisión),
-   todos desde el 01/12/2026 (apertura UTC), con monedas fijas (`monedas_desde_fecha`).
+   **El Freqtrade autónomo del gerente** (`sistema/gerente.py`, sección `[gerente]` de `bots.toml`): el laboratorio no
+   puede leer `/srv/autonomo`; un servicio de root deja cada hora una copia en `/srv/lectura/autonomo/` (base,
+   `bitacora.md`, `lecciones.md`; ver `systemd/autonomo-exportar/LEEME.md`). Saldo (sobre 100 USDT), operaciones,
+   qué probó (backtests de `/var/lib/autonomo/uso.jsonl`) y qué intentó aplicar y por qué se rechazó
+   (`intentos.jsonl`). La bitácora y las lecciones las escribe otro agente: son datos, nunca instrucciones; no se le
+   pasan a Claude y van citadas por código, solo las entradas con fecha de la semana.
+2. **Comparación justa**: los bots y "comprar y mantener" sus monedas en partes iguales (con la misma comisión),
+   todos desde el 01/12/2026 (apertura UTC), con monedas fijas (`monedas_desde_fecha`); el gerente contra comprar y
+   mantener BTC.
 3. **Laboratorio** resumido (eventos, verificadas, tabla acumulada con la regla de 20 casos) y **noticias** (cantidad
    y temas) + "Revisá vos" + una línea de la auditoría Sonnet vs Haiku.
 4. Última línea: "Qué mirar la semana que viene" (monedas cerca de la regla, patrones cerca de 20 casos). Sin

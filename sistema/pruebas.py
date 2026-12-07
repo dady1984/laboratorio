@@ -160,7 +160,29 @@ def semanal_ok():
             assert N.alerta_tono({"error": "x"}, dom) == ""
         finally:
             N.AUDITORIAS = guardada
-    print("semanal: OK (saldo, regla de compra, comparación, corte de mensajes, alerta de tono)")
+    # auditoría: intervalo y opuestos
+    lo, hi = N.intervalo(52, 60)
+    assert 0.75 < lo < 0.77 and 0.92 < hi < 0.94
+    r = N.comparar_tono([(1, 1), (1, -1), (0, 1), (-1, -1)])
+    assert r["tono"] == 0.5 and r["opuestos"] == 0.25 and r["n"] == 4
+    # fuentes que fallaron: al resumen solo si > 5 % de las corridas o en las últimas 24 h
+    from collections import Counter
+    fin = dt.datetime(2026, 12, 7, 2, 0, tzinfo=dt.timezone.utc)
+    imp, men = N.fuentes_con_falla(Counter({"G": 2, "Y": 1, "Z": 5}), {"G": "2026-12-01 13:06:00",
+                                   "Y": "2026-12-06 20:00:00", "Z": "2026-12-01 13:06:00"}, 77, fin)
+    assert [x["fuente"] for x in imp] == ["Z", "Y"] and [x["fuente"] for x in men] == ["G"]
+    assert men[0]["veces"] == "2 de 77 corridas, la última el 01/12 10:06"
+    # gerente: solo entradas con fecha dentro de la semana, sin caracteres de control
+    import gerente as GE
+    bit = ("# Bitácora\n\n## 2026-12-06\nHoy no cambié nada.\x1b[31m\n\n## 05/12 aplicar\n- Probé X; rechazado.\n\n"
+           "## 2026-11-28\nVieja.\n")
+    e = GE.entradas_de_la_semana(bit, dt.date(2026, 11, 30), dt.date(2026, 12, 6))
+    assert [x[0] for x in e] == [dt.date(2026, 12, 5), dt.date(2026, 12, 6)]
+    assert e[0][1] == "Probé X; rechazado." and "\x1b" not in e[1][2] and "Vieja" not in "".join(x[2] for x in e)
+    assert GE.entradas_de_la_semana("texto sin fechas", dt.date(2026, 11, 30), dt.date(2026, 12, 6)) is None
+    assert GE.lineas_citas({"bitacora": [], "lecciones": []}) == []
+    print("semanal: OK (saldo, regla de compra, comparación, corte de mensajes, alerta de tono, auditoría, fuentes, "
+          "gerente)")
 
 
 def cripto_ampliada_ok():

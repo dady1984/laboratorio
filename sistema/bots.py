@@ -377,20 +377,33 @@ def datos_bots(hasta_dia=None, ahora=None):
             comp.append({"bot": b["nombre"], **comparacion(b, g, datos_ops, t0, ahora, cache)})
         except Exception as e:                                       # noqa: BLE001
             comp.append({"bot": b["nombre"], "error": f"{type(e).__name__}"})
+    citas = {}
+    if G.get("gerente"):                   # tercer bot: el Freqtrade autónomo (solo lectura, ver gerente.py)
+        import gerente
+        try:
+            blk, fila, citas = gerente.bloque(G, g, desde, hasta, ahora, cache, t0)
+        except Exception as e:                                       # noqa: BLE001
+            blk = {"nombre": G["gerente"].get("nombre", "Freqtrade autónomo"), "es_el_gerente": True,
+                   "problemas": [f"no pude armar sus datos ({type(e).__name__}: {str(e)[:100]})"]}
+            fila = {"bot": blk["nombre"], "error": type(e).__name__}
+        bots.append(blk)
+        comp.append(fila)
     dias = (ahora - t0).total_seconds() / 86400
-    return {"semana": {"desde": _fecha_txt(desde.tz_convert(ARG)), "hasta": _fecha_txt(hasta.tz_convert(ARG)),
+    return {"_citas_gerente": citas,
+            "semana": {"desde": _fecha_txt(desde.tz_convert(ARG)), "hasta": _fecha_txt(hasta.tz_convert(ARG)),
                        "medido_hasta": ahora.tz_convert(ARG).strftime("%d/%m/%Y %H:%M") + " (hora argentina)"},
             "bots": bots,
             "comparacion_justa": {"desde": _fecha_txt(t0),
                                   "desde_la_hora": "apertura del día en Binance (00:00 UTC = 21:00 del día anterior en Argentina)",
                                   "dias_transcurridos": num(max(dias, 0), 1),
-                                  "nota": ("mismo período para los dos bots y para comprar y mantener sus monedas en partes "
-                                           "iguales, con la misma comisión al comprar y al vender"),
+                                  "nota": ("mismo período para los bots y para comprar y mantener sus monedas en partes "
+                                           "iguales, con la misma comisión al comprar y al vender; el gerente arranca con "
+                                           "100 USDT y se compara con comprar y mantener BTC"),
                                   "filas": comp}}
 
 
 def para_mirar(d, n=3):
-    """Monedas más cerca de cumplir la regla de compra (sin cumplirla), de los dos bots."""
+    """Monedas más cerca de cumplir la regla de compra (sin cumplirla), de los dos bots (el gerente no tiene regla fija)."""
     cerca = []
     for b in d.get("bots", []):
         for m in b.get("monedas_frente_a_la_regla", []):

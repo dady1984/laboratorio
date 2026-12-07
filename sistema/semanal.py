@@ -1,7 +1,8 @@
-"""Informe semanal UNIFICADO (domingos, desde diario.py): los dos bots de Freqtrade + el laboratorio + noticias.
+"""Informe semanal UNIFICADO (domingos, desde diario.py): los bots de Freqtrade + el laboratorio + noticias.
 
 Reemplaza al semanal del laboratorio y al de ~/trading (informe_semanal.py, que queda intacto y se puede correr a mano).
-- Bots: sistema/bots.py (solo lectura). Laboratorio: datos_semana() de diario.py. Noticias: noticias.datos_semanales().
+- Bots: sistema/bots.py (solo lectura), con el Freqtrade autónomo del gerente (sistema/gerente.py): su bitácora y
+  sus lecciones NO pasan por Claude; van citadas por código (solo las entradas de la semana). Laboratorio: datos_semana() de diario.py. Noticias: noticias.datos_semanales().
 - Claude (el mismo de los otros informes, sin herramientas) redacta el resumen con control de números inventados;
   si falla, va el resumen armado por código. "Revisá vos" y la línea de la auditoría van tal cual, por código.
 - Cada parte se arma por separado: si un bot no responde o falta un dato, el informe lo dice y sigue.
@@ -15,6 +16,7 @@ import pandas as pd
 
 from comun import guardar_json, log
 import bots as B
+import gerente as GE
 import mensajes as M
 import noticias as N
 import universo as U
@@ -52,12 +54,20 @@ def texto_bots_detalle(db):
     if db.get("error"):
         return "\n".join(L + [f"⚠️ No pude armar los datos de los bots: {db['error']}"])
     for b in db.get("bots", []):
-        L += ["", f"🤖 {b.get('nombre')} · {b.get('estrategia', '')} · contenedor: {b.get('contenedor', '?')}"]
+        L += ["", f"🤖 {b.get('nombre')} · {b.get('estrategia', '')}"
+                  + ("" if b.get("es_el_gerente") else f" · contenedor: {b.get('contenedor', '?')}")]
         L += [f"⚠️ {p}" for p in b.get("problemas", [])]
         for k in ("arranco", "saldo_inicial_simulado", "saldo_simulado_ahora", "resultado_de_la_semana",
-                  "resultado_desde_que_arranco", "exposicion", "lugares_libres_para_comprar", "comision"):
+                  "resultado_desde_que_arranco", "exposicion", "lugares_libres_para_comprar", "comision",
+                  "estrategia_aplicada", "copia_de_sus_datos"):
             if k in b:
                 L.append(f"- {k.replace('_', ' ')}: {b[k]}")
+        q = b.get("que_probo_en_la_semana")
+        if q:
+            L.append(f"- revisó los días {', '.join(q['dias_que_reviso']) or 'ninguno'}; backtests: {q['backtests']}"
+                     + (f" ({'; '.join(q['periodos_de_los_backtests'])})" if q["periodos_de_los_backtests"] else ""))
+        for x in b.get("intentos_de_aplicar_en_la_semana", []):
+            L.append(f"- intentó aplicar el {x['dia']}: {x['resultado']} ({x['motivo']})")
         s = b.get("semana", {})
         for o in s.get("abiertas_en_la_semana", []):
             L.append(f"- compró {o['moneda']} el {o['dia']} a {o['precio_compra']}")
@@ -76,6 +86,9 @@ def texto_bots_detalle(db):
             L.append(f"  {'✅' if m['compraria_con_la_ultima_vela'] else '·'} {m['moneda']} {m['precio']}: "
                      f"precio vs media {m[r]}, media rápida vs lenta {m[mm]}"
                      + (f", volatilidad 30 d {m['volatilidad_30_dias']}" if "volatilidad_30_dias" in m else ""))
+    citas = GE.lineas_citas(db.get("_citas_gerente"), detalle=True)
+    if citas:
+        L += [""] + citas
     c = db.get("comparacion_justa", {})
     if c:
         L += ["", f"⚖️ Comparación desde el {c.get('desde')} ({c.get('dias_transcurridos')} días)"]
@@ -123,7 +136,8 @@ def informe(dom, ds, usar_claude=True, guardar_auditoria=None):
                            "aclaracion": "es para mirar, no una recomendación de compra"}
     datos = B.limpiar(datos)
 
-    extra = "\n".join([*nt["revisa_vos"], nt["auditoria"],
+    citas = GE.lineas_citas(db.get("_citas_gerente"))
+    extra = "\n".join([*citas, *([""] if citas else []), *nt["revisa_vos"], nt["auditoria"],
                        "", "Detalles: /semanal bots · /semanal lab · /semanal noticias"]).strip()
     texto, det = M.redactar("unificado", datos, usar_claude, extra=extra)
     problemas = [f"⚠️ {b.get('nombre')}: {p}" for b in datos["bots"] for p in b.get("problemas", [])]

@@ -60,7 +60,7 @@ TEMAS = ["tasas", "inflacion", "resultados", "regulacion", "politica", "geopolit
          "empresa", "otro"]
 CATEGORIAS = ["MERCADO_USA", "ARGENTINA", "DOLAR_CCL", "DOLAR_BLUE", "FED_TASAS", "CRIPTO_GENERAL"]
 HORAS_SALUD = 6          # si la recolección no corrió en este tiempo, el mensaje diario lo dice
-AUDITORIA_N = 30
+AUDITORIA_N = 60
 
 # ================================================================== utilidades
 def ahora_utc():
@@ -400,11 +400,16 @@ VENTANA_HECHO_H = 48
 _STOP = set("el la los las de del y en a por con para que se un una su sus al lo es como mas the of to and in on for "
             "with at by from is are as its it be this that after over vs hoy".split())
 
+# Instrucciones de tono y tema: las MISMAS para Haiku (clasifica) y para Sonnet (audita). Cambiar acá cambia las dos.
+# (2026-12-06: se probaron reglas de desempate con ejemplos y bajaron la coincidencia de 87 % a 75 % en 60 titulares
+#  nuevos; quedaron afuera. Ver pruebas/tono_2026-12-06/.)
+TONO_TEMA = """- tono: efecto probable del hecho sobre el precio de ESOS activos. 1 bueno (sube, gana, supera lo esperado, aprueban, baja de tasas, baja el riesgo país, acuerdo favorable); -1 malo (cae, pierde, no alcanza lo esperado, demanda, multa, suba de tasas, más inflación, salida de capitales, sube el riesgo país); 0 neutro, mixto, pregunta, opinión, cotización del día sin dirección clara o no se sabe.
+- tema (uno): tasas (Fed, BCRA, bancos centrales, bonos, rendimientos, riesgo país), inflacion, resultados (balances, ganancias, ventas del trimestre), regulacion (leyes, multas, juicios, SEC, CNV), politica (gobierno, elecciones, impuestos, gasto), geopolitica (guerras, aranceles, sanciones, China), commodities (petróleo, oro, granos, energía), cripto, empresa (productos, fusiones, directivos, inversiones), otro."""
+
 SISTEMA_CLASIFICAR = """Clasificás titulares de noticias financieras (en castellano o inglés) para un laboratorio de estadística.
 Recibís un JSON con una lista de titulares. Cada uno trae "n", "activos" (a qué activos o categorías se refiere, ya decidido por reglas: NO lo cambies), "titular" y a veces "bajada".
 Para cada titular decidí:
-- tono: efecto probable del hecho sobre el precio de ESOS activos. 1 bueno (sube, gana, supera lo esperado, aprueban, baja de tasas, baja el riesgo país, acuerdo favorable); -1 malo (cae, pierde, no alcanza lo esperado, demanda, multa, suba de tasas, más inflación, salida de capitales, sube el riesgo país); 0 neutro, mixto, pregunta, opinión, cotización del día sin dirección clara o no se sabe.
-- tema (uno): tasas (Fed, BCRA, bancos centrales, bonos, rendimientos, riesgo país), inflacion, resultados (balances, ganancias, ventas del trimestre), regulacion (leyes, multas, juicios, SEC, CNV), politica (gobierno, elecciones, impuestos, gasto), geopolitica (guerras, aranceles, sanciones, China), commodities (petróleo, oro, granos, energía), cripto, empresa (productos, fusiones, directivos, inversiones), otro.
+""" + TONO_TEMA + """
 - importancia: 1 menor, nota de color, opinión o consejo de inversión; 2 noticia concreta y relevante; 3 hecho grande que puede mover fuerte el precio (resultados sorpresivos, decisión de tasas, default, crisis, fusión grande).
 Respondé SOLO un arreglo JSON, sin texto antes ni después, con un objeto por titular y todos los "n":
 [{"n": 1, "tono": 0, "tema": "empresa", "importancia": 2}, ...]"""
@@ -452,13 +457,13 @@ def registrar_llamada(con, uso, modelo, titulares, validos, seg, error=None):
     con.commit()
 
 
-def clasificar_lote(items, modelo="haiku", timeout=420):
+def clasificar_lote(items, modelo="haiku", timeout=420, sistema=None):
     """items: [{'titulo','bajada','activos':[...],'categorias':[...]}]. Una llamada a Claude.
     Devuelve (resultados {índice: (tono, tema, imp)}, segundos, error | None). error = la llamada entera falló."""
     datos = {"titulares": [{"n": i + 1, "activos": quienes(x["activos"], x["categorias"]), "titular": x["titulo"],
                             **({"bajada": x["bajada"][:200]} if x.get("bajada") else {})} for i, x in enumerate(items)]}
     t0 = time.time()
-    txt, det = claude_redactar(SISTEMA_CLASIFICAR, datos, timeout=timeout, modelo=modelo)
+    txt, det = claude_redactar(sistema or SISTEMA_CLASIFICAR, datos, timeout=timeout, modelo=modelo)
     seg = time.time() - t0
     if txt is None:
         return {}, seg, det
@@ -798,28 +803,66 @@ def resolver_clave(txt):
 
 
 # ------------------------------------------------------------------ semanal: resumen + auditoría con Claude
+# La auditoría tiene dos partes, las dos con Sonnet y SIN ver lo que dijo Haiku:
+#  1. activos: Sonnet decide a ciegas de qué activos habla cada titular (audita las reglas; no ve lo que dijeron).
+#  2. tono y tema: Sonnet recibe EXACTAMENTE lo mismo que Haiku (mismas instrucciones, SISTEMA_CLASIFICAR, y los mismos
+#     activos de las reglas), así lo que se mide es el desacuerdo entre modelos y no una diferencia de instrucciones.
 SISTEMA_AUDITORIA = """Sos un auditor de un clasificador de titulares financieros. Para cada titular de la lista decidí:
 - activos: tickers de la lista UNIVERSO de los que el titular habla directamente, más las categorías que correspondan
   (MERCADO_USA, ARGENTINA, DOLAR_CCL, DOLAR_BLUE, FED_TASAS, CRIPTO_GENERAL; DOLAR_BLUE es el dólar informal,
   DOLAR_CCL el MEP, CCL, oficial y tipo de cambio en general). Lista vacía si no habla de ninguno.
-- tono: efecto probable sobre el precio de esos activos: 1 bueno, -1 malo, 0 neutro/mixto/no se sabe.
-- tema: uno de tasas, inflacion, resultados, regulacion, politica, geopolitica, commodities, cripto, empresa, otro.
 Respondé SOLO un arreglo JSON, sin texto antes ni después, con un objeto por titular en el mismo orden:
-[{"n": 1, "activos": ["AAPL", "MERCADO_USA"], "tono": 0, "tema": "empresa"}, ...]"""
+[{"n": 1, "activos": ["AAPL", "MERCADO_USA"]}, ...]"""
 MODELO_AUDITOR = "sonnet"
 
 
-def auditar(con, desde_utc, hasta_utc, n=AUDITORIA_N, semilla=None, registrar=True):
-    """Sonnet clasifica n titulares al azar de la semana (clasificados por Haiku; solo representantes, no copias)
-    SIN ver esa clasificación. Devuelve % de coincidencia en activo (reglas), tono y tema (Haiku), o {'error': ...}."""
+def intervalo(k, n, z=1.96):
+    """Intervalo de Wilson del 95 % para k aciertos en n: (bajo, alto)."""
+    if not n:
+        return 0.0, 0.0
+    p = k / n
+    c = (p + z * z / (2 * n)) / (1 + z * z / n)
+    m = z * ((p * (1 - p) + z * z / (4 * n)) / n) ** 0.5 / (1 + z * z / n)
+    return max(0.0, c - m), min(1.0, c + m)
+
+
+def comparar_tono(pares):
+    """pares: [(tono_a, tono_b)] -> {n, tono, tono_intervalo, opuestos, sin_opuestos}. Opuestos: uno 1 y el otro -1."""
+    n = len(pares)
+    k = sum(a == b for a, b in pares)
+    op = sum(a is not None and b is not None and a * b == -1 for a, b in pares)
+    lo, hi = intervalo(k, n)
+    return {"n": n, "tono": k / n if n else None, "tono_intervalo": [lo, hi],
+            "opuestos": op / n if n else None, "sin_opuestos": 1 - op / n if n else None}
+
+
+def muestra_auditoria(con, desde_utc, hasta_utc, n=AUDITORIA_N, semilla=None, excluir=()):
     filas = [dict(r) for r in con.execute(
         "SELECT n.id, n.titulo, n.bajada, c.activos, c.categorias, c.tono, c.tema, c.modelo FROM noticias n "
         "JOIN clasif c ON c.noticia_id=n.id WHERE c.estado='ok' AND (c.grupo IS NULL OR c.grupo=n.id) "
-        "AND c.modelo NOT LIKE 'copia%' AND n.capturado_utc >= ? AND n.capturado_utc < ?",
+        "AND c.modelo NOT LIKE 'copia%' AND n.capturado_utc >= ? AND n.capturado_utc < ? ORDER BY n.id",
         (fmt_utc(desde_utc), fmt_utc(hasta_utc)))]
-    if not filas:
+    filas = [f for f in filas if f["id"] not in set(excluir)]
+    return random.Random(semilla).sample(filas, min(n, len(filas)))
+
+
+def auditar(con, desde_utc, hasta_utc, n=AUDITORIA_N, semilla=None, registrar=True, muestra=None):
+    """Sonnet clasifica n titulares al azar de la semana (clasificados por Haiku; solo representantes, no copias)
+    SIN ver esa clasificación. Devuelve % de coincidencia en activo (reglas), tono (con intervalo y opuestos) y tema
+    (Haiku), o {'error': ...}."""
+    if muestra is None:
+        muestra = muestra_auditoria(con, desde_utc, hasta_utc, n, semilla)
+    if not muestra:
         return {"error": "no hay titulares clasificados en la semana"}
-    muestra = random.Random(semilla).sample(filas, min(n, len(filas)))
+
+    def anotar(total, validos, seg, err):
+        if registrar:
+            try:
+                registrar_llamada(con, "auditoria", MODELO_AUDITOR, total, validos, seg, err)
+            except sqlite3.Error:
+                pass                         # con una conexión de solo lectura no se registra
+
+    # 1. activos, a ciegas
     u = universo()
     datos = {"UNIVERSO": {tk: nombre_activo(tk) for tk in u["acciones"] + u["cripto"]},
              "titulares": [{"n": i + 1, "titular": f["titulo"], "bajada": (f["bajada"] or "")[:200]}
@@ -827,39 +870,38 @@ def auditar(con, desde_utc, hasta_utc, n=AUDITORIA_N, semilla=None, registrar=Tr
     t0 = time.time()
     txt, det = claude_redactar(SISTEMA_AUDITORIA, datos, timeout=600, modelo=MODELO_AUDITOR)
     lista = _parsear_json_lista(txt)
-    if registrar:
-        try:
-            registrar_llamada(con, "auditoria", MODELO_AUDITOR, len(muestra), len(lista or []), time.time() - t0,
-                              None if lista else det)
-        except sqlite3.Error:
-            pass                             # con una conexión de solo lectura no se registra
+    anotar(len(muestra), len(lista or []), time.time() - t0, None if lista else det)
     if not lista:
         return {"error": f"Sonnet no devolvió una lista JSON ({det})", "n": len(muestra)}
     por_n = {int(x.get("n", 0)): x for x in lista if isinstance(x, dict) and str(x.get("n", "")).lstrip("-").isdigit()}
-    detalle, c_act, c_alguno, c_tono, c_tema, validos = [], 0, 0, 0, 0, 0
-    for i, f in enumerate(muestra, start=1):
-        x = por_n.get(i)
-        if not x:
+
+    # 2. tono y tema, con las mismas instrucciones y los mismos activos que vio Haiku
+    items = [{"titulo": f["titulo"], "bajada": f["bajada"] or "", "activos": _de_lista(f["activos"]),
+              "categorias": _de_lista(f["categorias"])} for f in muestra]
+    res, seg, err = clasificar_lote(items, MODELO_AUDITOR, timeout=600)
+    anotar(len(muestra), len(res), seg, err)
+    if err:
+        return {"error": f"Sonnet no clasificó el tono ({err})", "n": len(muestra)}
+
+    detalle, c_act, c_alguno, c_tema, pares, validos = [], 0, 0, 0, [], 0
+    for i, f in enumerate(muestra):
+        x, v = por_n.get(i + 1), res.get(i)
+        if not x or not v:
             continue
         validos += 1
         local = set(_de_lista(f["activos"])) | set(_de_lista(f["categorias"]))
         cl = {str(a).upper().replace(".", "-") for a in (x.get("activos") or [])}
-        try:
-            tono_c = int(x.get("tono"))
-        except (TypeError, ValueError):
-            tono_c = None
-        tema_c = normalizar(str(x.get("tema", ""))).strip()
         c_act += local == cl
         c_alguno += bool(local & cl) or (not local and not cl)
-        c_tono += tono_c == f["tono"]
-        c_tema += tema_c == f["tema"]
+        pares.append((f["tono"], v[0]))
+        c_tema += v[1] == f["tema"]
         detalle.append({"titular": f["titulo"],
                         "haiku": {"activos_reglas": sorted(local), "tono": f["tono"], "tema": f["tema"], "modelo": f["modelo"]},
-                        "sonnet": {"activos": sorted(cl), "tono": tono_c, "tema": tema_c}})
+                        "sonnet": {"activos": sorted(cl), "tono": v[0], "tema": v[1]}})
     if not validos:
         return {"error": "la respuesta de Sonnet no tenía titulares numerados", "n": len(muestra)}
     return {"n": validos, "activo_exacto": c_act / validos, "activo_alguno": c_alguno / validos,
-            "tono": c_tono / validos, "tema": c_tema / validos, "detalle": detalle, "auditor": det}
+            **comparar_tono(pares), "tema": c_tema / validos, "detalle": detalle, "auditor": f"{det}; tono {seg:.0f} s"}
 
 
 def llamadas_por_dia(con, d, h):
@@ -929,6 +971,22 @@ def alerta_tono(a, hasta_dia):
             f"{_pct0(a['tono'])} esta). Conviene revisar cómo clasifica Haiku.")
 
 
+FALLAS_MINIMO = 0.05      # una fuente va al resumen del informe si falló en más de esta parte de las corridas...
+FALLAS_RECIENTES_H = 24   # ...o si falló en las últimas 24 h
+
+
+def fuentes_con_falla(fallas, ultima, n_corridas, fin):
+    """(importantes, menores): [{fuente, veces: "2 de 77 corridas, la última el 01/12 10:06"}]. Importantes: fallaron en
+    más del 5 % de las corridas o en las últimas 24 h antes de `fin`. Las menores solo van al detalle."""
+    reciente = fmt_utc(fin - timedelta(hours=FALLAS_RECIENTES_H))
+    importantes, menores = [], []
+    for k, v in fallas.most_common():
+        u = datetime.strptime(ultima[k], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).astimezone(ARG)
+        x = {"fuente": k, "veces": f"{v} de {n_corridas} corridas, la última el {u:%d/%m %H:%M}"}
+        (importantes if v > FALLAS_MINIMO * n_corridas or ultima[k] >= reciente else menores).append(x)
+    return importantes, menores
+
+
 def seccion_semanal(desde_dia, hasta_dia, auditar_con_claude=True, guardar_en=None):
     """Texto completo de la sección "Noticias" del informe semanal (desde/hasta: fechas, semana en hora argentina)."""
     return datos_semanales(desde_dia, hasta_dia, auditar_con_claude, guardar_en)["texto_completo"]
@@ -957,11 +1015,12 @@ def datos_semanales(desde_dia, hasta_dia, auditar_con_claude=True, guardar_en=No
         temas = Counter(dict(con.execute("SELECT c.tema, COUNT(*) FROM noticias n JOIN clasif c ON c.noticia_id=n.id "
                                          "WHERE c.estado='ok' AND n.capturado_utc>=? AND n.capturado_utc<? GROUP BY c.tema",
                                          (d, h)).fetchall()))
-        corr = con.execute("SELECT fallas FROM corridas WHERE inicio_utc>=? AND inicio_utc<?", (d, h)).fetchall()
-        fallas = Counter()
+        corr = con.execute("SELECT inicio_utc, fallas FROM corridas WHERE inicio_utc>=? AND inicio_utc<?", (d, h)).fetchall()
+        fallas, ultima_falla = Counter(), {}
         for c in corr:
             for k in json.loads(c["fallas"] or "{}"):
                 fallas[k] += 1
+                ultima_falla[k] = max(ultima_falla.get(k, ""), c["inicio_utc"])
         # corridas posibles (una cada 2 h) entre el comienzo de la semana (o la primera corrida de todas) y el final
         # de la semana (o ahora, si todavía no terminó)
         primera = con.execute("SELECT MIN(inicio_utc) FROM corridas").fetchone()[0]
@@ -969,6 +1028,7 @@ def datos_semanales(desde_dia, hasta_dia, auditar_con_claude=True, guardar_en=No
         fin = min(hasta, datetime.now(timezone.utc))
         posibles = max(len(corr), int((fin - ini).total_seconds() // 7200) + 1) if fin > ini else len(corr)
         desde_txt = "" if ini <= desde else f", la recolección empezó el {ini.astimezone(ARG):%d/%m %H:%M}"
+        importantes, menores = fuentes_con_falla(fallas, ultima_falla, len(corr), fin)
         dias = llamadas_por_dia(con, d, h)
         n_ll, n_tit, n_fall = sum(x[1] for x in dias), sum(x[2] for x in dias), sum(x[3] for x in dias)
         L = ["📰 Noticias de la semana",
@@ -979,8 +1039,10 @@ def datos_semanales(desde_dia, hasta_dia, auditar_con_claude=True, guardar_en=No
              f"- Llamadas a Claude Haiku: {n_ll} ({n_tit} titulares; fallidas: {n_fall}). Por día: "
              + (", ".join(f"{dia} {ll} ({t})" for dia, ll, t, _ in dias) or "ninguna"),
              "- Por fuente: " + (", ".join(f"{f['fuente']} {f['k']}" for f in fuentes[:12]) or "ninguna"),
-             "- Fuentes que fallaron: " + (", ".join(f"{k} ({v} de {len(corr)} corridas)" for k, v in fallas.most_common(8))
-                                           or "ninguna"),
+             "- Fuentes que fallaron: " + ("; ".join(f"{x['fuente']}: {x['veces']}" for x in importantes + menores)
+                                           or "ninguna")
+             + (f" (en el resumen van solo las que fallaron en más del {_pct0(FALLAS_MINIMO)} de las corridas o en "
+                f"las últimas 24 h)" if menores else ""),
              "- Temas principales: " + (_temas_txt(temas, 5) or "—")]
         rv = revisa_vos(con, d, h, semilla=str(hasta_dia))
         alerta = ""
@@ -991,8 +1053,11 @@ def datos_semanales(desde_dia, hasta_dia, auditar_con_claude=True, guardar_en=No
             if a.get("error"):
                 aud = f"- Auditoría (Sonnet vs Haiku): no se pudo ({a['error']})"
             else:
-                aud = (f"- Auditoría: Sonnet clasificó {a['n']} titulares al azar sin ver lo que dijo Haiku. "
-                       f"Coincidencia: tono {_pct0(a['tono'])}, tema {_pct0(a['tema'])}, activo {_pct0(a['activo_exacto'])} "
+                aud = (f"- Auditoría: Sonnet clasificó {a['n']} titulares al azar sin ver lo que dijo Haiku (tono y tema "
+                       f"con las mismas instrucciones). Coincidencia: tono {_pct0(a['tono'])} "
+                       f"(con {a['n']} titulares, entre {_pct0(a['tono_intervalo'][0])} y {_pct0(a['tono_intervalo'][1])}); "
+                       f"opuestos, uno bueno y el otro malo: {_pct0(a['opuestos'])}; tema {_pct0(a['tema'])}; "
+                       f"activo {_pct0(a['activo_exacto'])} "
                        f"(al menos uno en común {_pct0(a['activo_alguno'])}; el activo lo deciden las reglas).")
                 alerta = alerta_tono(a, hasta_dia)
                 if alerta:
@@ -1003,7 +1068,7 @@ def datos_semanales(desde_dia, hasta_dia, auditar_con_claude=True, guardar_en=No
                    "clasificados": estados.get("ok", 0), "sin_clasificar": estados.get("sin_clasificar", 0),
                    "en_cola": estados.get("pendiente", 0),
                    "corridas_de_recoleccion": f"{len(corr)} de {posibles} posibles{desde_txt}",
-                   "fuentes_que_fallaron": [k for k, _ in fallas.most_common(5)],
+                   "fuentes_que_fallaron": [f"{x['fuente']}: {x['veces']}" for x in importantes[:5]],
                    "temas_principales": [{"tema": t, "titulares": n} for t, n in temas.most_common(5)]}
         return {"resumen": resumen, "revisa_vos": rv, "auditoria": aud, "alerta": alerta,
                 "texto_completo": "\n".join(L + rv + [aud] + ([alerta] if alerta else []))}

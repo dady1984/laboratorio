@@ -1,0 +1,22 @@
+[Unit]
+Description=Copia de solo lectura del Freqtrade autónomo para el laboratorio (/srv/lectura/autonomo)
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/sbin/autonomo-exportar-lectura
+UMask=0022
+TimeoutStartSec=5min
+Nice=10
+# Solo puede escribir en /srv/lectura/autonomo; todo lo demás (incluido /srv/autonomo y /home) es de solo lectura.
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/srv/lectura/autonomo
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes

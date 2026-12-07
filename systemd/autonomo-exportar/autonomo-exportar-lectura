@@ -1,0 +1,103 @@
+#!/usr/bin/python3 -I
+"""Copia de SOLO LECTURA del Freqtrade autónomo para el informe semanal del laboratorio. La corre root cada hora
+(autonomo-exportar.timer). Va instalado en /usr/local/sbin/autonomo-exportar-lectura (dueño root, 0755).
+
+Qué hace:
+  - /srv/autonomo/user_data/tradesv3_autonomo.sqlite (+ -wal): copia los archivos sin seguir enlaces a una carpeta
+    privada, y de esa copia saca una base consistente con la API de backup de sqlite. Nunca abre la original con sqlite.
+  - bitacora.md y lecciones.md de /home/gerente/autonomo: los lee COMO EL USUARIO gerente (runuser), así un enlace
+    simbólico puesto por el gerente no puede hacer que root copie un archivo que el gerente no puede leer.
+    Máximo 2 MB cada uno.
+  - Lo deja en /srv/lectura/autonomo/ (root, 0755; archivos 0644), con exportado.json (hora y tamaños).
+No escribe nada en /srv/autonomo ni en /home/gerente. Si algo falla, lo dice en exportado.json y sale con error.
+"""
+import datetime
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+BASE = "/srv/autonomo/user_data/tradesv3_autonomo.sqlite"
+CASA = "/home/gerente/autonomo"
+TEXTOS = ("bitacora.md", "lecciones.md")
+DESTINO = "/srv/lectura/autonomo"
+MAX_TEXTO = 2_000_000
+
+
+def copiar_sin_enlaces(origen, destino):
+    fd = os.open(origen, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as f, open(destino, "wb") as g:
+        shutil.copyfileobj(f, g)
+
+
+def copia_base(tmp, salida):
+    """Copia db y -wal a tmp y de ahí una base consistente a `salida`. Reintenta si la copia quedó a medio escribir."""
+    for intento in range(3):
+        crudo = os.path.join(tmp, f"crudo{intento}.sqlite")
+        copiar_sin_enlaces(BASE, crudo)
+        if os.path.exists(BASE + "-wal"):
+            copiar_sin_enlaces(BASE + "-wal", crudo + "-wal")
+        try:
+            src = sqlite3.connect(crudo)
+            if src.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                raise sqlite3.DatabaseError("quick_check no dio ok")
+            dst = sqlite3.connect(salida)
+            src.backup(dst)
+            dst.execute("PRAGMA journal_mode=DELETE")
+            dst.close()
+            src.close()
+            return
+        except sqlite3.Error as e:
+            err = e
+    raise RuntimeError(f"no pude sacar una copia consistente de la base: {err}")
+
+
+def texto_como_gerente(nombre):
+    r = subprocess.run(["runuser", "-u", "gerente", "--", "head", "-c", str(MAX_TEXTO), f"{CASA}/{nombre}"],
+                       capture_output=True, timeout=60)
+    if r.returncode != 0:
+        raise RuntimeError(f"no pude leer {nombre}: {r.stderr.decode('utf-8', 'replace').strip()[:200]}")
+    return r.stdout
+
+
+def main():
+    os.umask(0o022)
+    os.makedirs(DESTINO, mode=0o755, exist_ok=True)
+    meta = {"exportado_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            "archivos": {}, "errores": []}
+    nuevos = {}
+    with tempfile.TemporaryDirectory(prefix="autonomo-exportar-") as tmp:
+        try:
+            copia_base(tmp, os.path.join(tmp, "tradesv3_autonomo.sqlite"))
+            nuevos["tradesv3_autonomo.sqlite"] = os.path.join(tmp, "tradesv3_autonomo.sqlite")
+        except Exception as e:                                       # noqa: BLE001
+            meta["errores"].append(f"base: {type(e).__name__}: {e}")
+        for nombre in TEXTOS:
+            try:
+                ruta = os.path.join(tmp, nombre)
+                with open(ruta, "wb") as f:
+                    f.write(texto_como_gerente(nombre))
+                nuevos[nombre] = ruta
+            except Exception as e:                                   # noqa: BLE001
+                meta["errores"].append(f"{nombre}: {type(e).__name__}: {e}")
+        # se reemplaza cada archivo de una vez (os.replace en el mismo disco): el laboratorio nunca lee uno a medias
+        for nombre, ruta in nuevos.items():
+            parcial = os.path.join(DESTINO, f".{nombre}.nuevo")
+            shutil.copyfile(ruta, parcial)
+            os.chmod(parcial, 0o644)
+            os.replace(parcial, os.path.join(DESTINO, nombre))
+            meta["archivos"][nombre] = os.path.getsize(os.path.join(DESTINO, nombre))
+    parcial = os.path.join(DESTINO, ".exportado.json.nuevo")
+    with open(parcial, "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=1)
+    os.chmod(parcial, 0o644)
+    os.replace(parcial, os.path.join(DESTINO, "exportado.json"))
+    print(json.dumps(meta, ensure_ascii=False))
+    return 1 if meta["errores"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

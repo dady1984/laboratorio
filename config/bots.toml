@@ -43,3 +43,14 @@ limite_f1 = 0.06231812655406868      # no compra si la volatilidad de 30 días s
 monedas_desde_fecha = ["BTC/USDT", "ETH/USDT", "ZEC/USDT", "SOL/USDT", "XRP/USDT", "NEAR/USDT", "BNB/USDT",
                        "DOGE/USDT", "UNI/USDT", "SUI/USDT", "PEPE/USDT", "ENA/USDT", "WLD/USDT", "AVAX/USDT",
                        "TRX/USDT"]   # universo del 01/12 (user_data/bot15/LEEME.md)
+
+# Tercer bot: el Freqtrade autónomo que maneja el "gerente" (otro Claude). SOLO LECTURA (sistema/gerente.py):
+# el laboratorio no puede leer /srv/autonomo; un servicio de root deja cada hora una copia en `copia`
+# (systemd/autonomo-exportar/). Los intentos de aplicar y los comandos salen de `registro` (archivos de root).
+[gerente]
+nombre = "Freqtrade autónomo (gerente, 100 USDT)"
+copia = "/srv/lectura/autonomo"
+registro = "/var/lib/autonomo"
+capital = 100                        # dry_run_wallet del autónomo (instrucciones del gerente: 100 USDT)
+comparar_con = ["BTC/USDT"]          # su objetivo: ganarle a comprar y mantener BTC
+horas_copia_vieja = 3                # si la copia es más vieja que esto, se avisa
