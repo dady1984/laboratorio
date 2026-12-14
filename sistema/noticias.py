@@ -84,8 +84,13 @@ def titulo_norm(t):
     return re.sub(r"[^a-z0-9]+", " ", normalizar(t)).strip()[:200]
 
 
+_SCRIPT_STYLE = re.compile(r"<(script|style)\b.*?(?:</\1\s*>|$)", re.I | re.S)   # con su contenido (aunque no cierre)
+
+
 def limpiar(s):
-    s = html.unescape(re.sub(r"<[^>]+>", " ", s or ""))
+    """Texto plano: saca los bloques <script> y <style> enteros (iProfesional mete el código de Google Analytics en la
+    bajada), después las demás etiquetas y las entidades HTML."""
+    s = html.unescape(re.sub(r"<[^>]+>", " ", _SCRIPT_STYLE.sub(" ", s or "")))
     return re.sub(r"\s+", " ", s).strip()
 
 
@@ -183,9 +188,10 @@ def reglas():
         for tk, x in cfg.get("activos", {}).items():
             act[tk] = {"nombre": x.get("nombre", tk), "p": _patron(x.get("palabras", []), False),
                        "e": _patron(x.get("exactas", []), True),
-                       "r": re.compile("|".join(x["regex"])) if x.get("regex") else None}
+                       "r": re.compile("|".join(x["regex"])) if x.get("regex") else None,
+                       "analista": bool(x.get("analista"))}
         for tk in tickers - set(act):
-            act[tk] = {"nombre": tk, "p": None, "e": None, "r": None}
+            act[tk] = {"nombre": tk, "p": None, "e": None, "r": None, "analista": False}
         cat = {c: {"nombre": x.get("nombre", c), "p": _patron(x.get("palabras", []), False),
                    "e": _patron(x.get("exactas", []), True),
                    "r": re.compile("|".join(x["regex"])) if x.get("regex") else None}
@@ -196,6 +202,33 @@ def reglas():
 
 _CASHTAG = re.compile(r"\$([A-Z]{1,5}(?:[.\-][A-Z])?)\b")
 _BOLSA = re.compile(r"\((?:NYSE|NASDAQ|Nasdaq|NYSEARCA|NYSE American|BATS|BYMA)\s*:\s*([A-Z]{1,5}(?:[.\-][A-Z])?)\)")
+
+
+# Bancos que además son analistas (analista = true en noticias_activos.toml): en "JPMorgan cuts its Hims target"
+# el activo es Hims, no JPMorgan. Se mira lo que viene DESPUÉS del nombre (voz activa) y lo que viene ANTES (pasiva).
+_VERBO_OBJETIVO = (r"(?:cut|cuts|raise[sd]?|lower(?:s|ed)?|lift(?:s|ed)?|boost(?:s|ed)?|trim(?:s|med)?|hike[sd]?|"
+                   r"slash(?:es|ed)?|ups|upped|reduce[sd]?|increase[sd]?|bump(?:s|ed)?|sets?|"
+                   r"recorta|recorto|eleva|elevo|sube|subio|baja|bajo|reduce|redujo|fija|fijo|mejora|mejoro)")
+_VERBO_CALIFICA = (r"(?:upgrade[sd]?|downgrade[sd]?|reiterate[sd]?|initiate[sd]?|starts?\s+coverage|"
+                   r"mantiene|mantuvo|rebaja|rebajo)")
+_OBJETIVO = r"(?:price\s+target|target|price\s+objective|precio\s+objetivo|objetivo\s+de\s+precio)"
+_CALIFICACION = (r"(?:rating|overweight|underweight|neutral|equal[\s-]weight|outperform|underperform|buy|sell|hold|"
+                 r"top\s+pick|coverage|compra|venta|sobreponderar|infraponderar|mantener)")
+_ANALISTA_DESPUES = re.compile(
+    r"^(?:'s)?\s+(?:[\w&.'-]+\s+){0,4}?(?:" + _VERBO_OBJETIVO + r"\b[^.;:!?]{0,80}?\b" + _OBJETIVO + r"|"
+    + r"(?:upgrade[sd]?|downgrade[sd]?)\b|" + _VERBO_CALIFICA + r"\b[^.;:!?]{0,80}?\b" + _CALIFICACION + r")\b", re.I)
+_ANALISTA_ANTES = re.compile(
+    r"\b(?:" + _OBJETIVO + r"|rating|upgraded|downgraded|initiated|coverage)\b[^.;:!?]{0,40}?\b(?:by|at|por)\s+$", re.I)
+
+
+def _solo_como_analista(x, texto, norm):
+    """True si TODAS las menciones del activo x son como analista (corta/sube el precio objetivo de otro, lo
+    recomienda o le cambia la calificación). Si alguna mención no lo es, el titular sí habla de x."""
+    menciones = ([(m, texto) for m in x["e"].finditer(texto)] if x["e"] else []) + \
+                ([(m, norm) for m in x["p"].finditer(norm)] if x["p"] else [])
+    if not menciones or (x["r"] and x["r"].search(texto)):
+        return False
+    return all(_ANALISTA_DESPUES.match(t[m.end():]) or _ANALISTA_ANTES.search(t[:m.start()]) for m, t in menciones)
 
 
 def detectar(titulo, bajada="", categorias_fuente=()):
@@ -213,7 +246,8 @@ def detectar(titulo, bajada="", categorias_fuente=()):
     def coincide(x):
         return bool((x["p"] and x["p"].search(norm)) or (x["e"] and x["e"].search(texto)) or (x["r"] and x["r"].search(texto)))
 
-    activos |= {tk for tk, x in r["activos"].items() if coincide(x)}
+    activos |= {tk for tk, x in r["activos"].items()
+                if coincide(x) and not (x["analista"] and tk not in activos and _solo_como_analista(x, texto, norm))}
     cats = set(categorias_fuente) | {c for c, x in r["categorias"].items() if coincide(x)}
     if activos & set(universo()["cripto"]):
         cats.add("CRIPTO_GENERAL")
@@ -411,8 +445,18 @@ Recibís un JSON con una lista de titulares. Cada uno trae "n", "activos" (a qu�
 Para cada titular decidí:
 """ + TONO_TEMA + """
 - importancia: 1 menor, nota de color, opinión o consejo de inversión; 2 noticia concreta y relevante; 3 hecho grande que puede mover fuerte el precio (resultados sorpresivos, decisión de tasas, default, crisis, fusión grande).
-Respondé SOLO un arreglo JSON, sin texto antes ni después, con un objeto por titular y todos los "n":
-[{"n": 1, "tono": 0, "tema": "empresa", "importancia": 2}, ...]"""
+""" + (_FORMATO_CLASIFICAR := """Respondé SOLO un arreglo JSON, sin texto antes ni después, con un objeto por titular y todos los "n":
+[{"n": 1, "tono": 0, "tema": "empresa", "importancia": 2}, ...]""")
+
+# Solo para el auditor (Sonnet): las mismas instrucciones que Haiku más un recordatorio de la regla del 0, que Sonnet
+# tendía a no aplicar (auditoría del 13/12: de 17 desacuerdos, en unos 7 Haiku tenía razón por esto y Sonnet en 3).
+# No agrega reglas nuevas: repite la de "0 neutro, mixto, pregunta, opinión" con ejemplos de esa auditoría.
+RECORDATORIO_TONO_AUDITOR = """Recordatorio sobre el tono, aplicá la regla tal cual: va 0 si el titular es una opinión o predicción, una pregunta, una previa de algo que todavía no pasó (agenda de una reunión) o trae señales mixtas (algo bueno y algo malo para esos activos). Ejemplos de 0:
+- "Cierre semanal con señales mixtas: el Riesgo País subió a 940 puntos, repuntaron las acciones líderes y el dólar extendió su avance" (mixto)
+- "Prediction: This Will Be Nvidia's Stock Price by Year-End 2027 (Hint: It Implies a Big Move)" (predicción, opinión)
+- "December FOMC Meeting 2026: Date, Time, Rate Hike & Impact" (previa)
+"""
+SISTEMA_CLASIFICAR_AUDITOR = SISTEMA_CLASIFICAR[:-len(_FORMATO_CLASIFICAR)] + RECORDATORIO_TONO_AUDITOR + _FORMATO_CLASIFICAR
 
 
 def cfg_clasificacion():
@@ -805,8 +849,16 @@ def resolver_clave(txt):
 # ------------------------------------------------------------------ semanal: resumen + auditoría con Claude
 # La auditoría tiene dos partes, las dos con Sonnet y SIN ver lo que dijo Haiku:
 #  1. activos: Sonnet decide a ciegas de qué activos habla cada titular (audita las reglas; no ve lo que dijeron).
-#  2. tono y tema: Sonnet recibe EXACTAMENTE lo mismo que Haiku (mismas instrucciones, SISTEMA_CLASIFICAR, y los mismos
-#     activos de las reglas), así lo que se mide es el desacuerdo entre modelos y no una diferencia de instrucciones.
+#  2. tono y tema: Sonnet recibe lo mismo que Haiku (las instrucciones de SISTEMA_CLASIFICAR y los mismos activos de las
+#     reglas) más un recordatorio de cuándo va 0 (SISTEMA_CLASIFICAR_AUDITOR), así lo que se mide son errores y no
+#     diferencias de instrucciones ni de lectura de opiniones, preguntas y previas.
+# Cada auditoría guarda su "metodo": la alerta de tono solo compara semanas con el mismo método.
+METODOS_AUDITORIA = {
+    "viejo": "hasta el 06/12/2026: 30 titulares, Sonnet con instrucciones propias",
+    "mismas-instrucciones": "13/12/2026: 60 titulares, Sonnet con las instrucciones de Haiku",
+    "recordatorio-0": "desde el 20/12/2026: 60 titulares, instrucciones de Haiku + recordatorio de cuándo va 0",
+}
+METODO_AUDITORIA = "recordatorio-0"
 SISTEMA_AUDITORIA = """Sos un auditor de un clasificador de titulares financieros. Para cada titular de la lista decidí:
 - activos: tickers de la lista UNIVERSO de los que el titular habla directamente, más las categorías que correspondan
   (MERCADO_USA, ARGENTINA, DOLAR_CCL, DOLAR_BLUE, FED_TASAS, CRIPTO_GENERAL; DOLAR_BLUE es el dólar informal,
@@ -846,10 +898,13 @@ def muestra_auditoria(con, desde_utc, hasta_utc, n=AUDITORIA_N, semilla=None, ex
     return random.Random(semilla).sample(filas, min(n, len(filas)))
 
 
-def auditar(con, desde_utc, hasta_utc, n=AUDITORIA_N, semilla=None, registrar=True, muestra=None):
+def auditar(con, desde_utc, hasta_utc, n=AUDITORIA_N, semilla=None, registrar=True, muestra=None,
+            sistema_tono=None, metodo=None):
     """Sonnet clasifica n titulares al azar de la semana (clasificados por Haiku; solo representantes, no copias)
     SIN ver esa clasificación. Devuelve % de coincidencia en activo (reglas), tono (con intervalo y opuestos) y tema
     (Haiku), o {'error': ...}."""
+    sistema_tono = sistema_tono or SISTEMA_CLASIFICAR_AUDITOR
+    metodo = metodo or METODO_AUDITORIA
     if muestra is None:
         muestra = muestra_auditoria(con, desde_utc, hasta_utc, n, semilla)
     if not muestra:
@@ -878,7 +933,7 @@ def auditar(con, desde_utc, hasta_utc, n=AUDITORIA_N, semilla=None, registrar=Tr
     # 2. tono y tema, con las mismas instrucciones y los mismos activos que vio Haiku
     items = [{"titulo": f["titulo"], "bajada": f["bajada"] or "", "activos": _de_lista(f["activos"]),
               "categorias": _de_lista(f["categorias"])} for f in muestra]
-    res, seg, err = clasificar_lote(items, MODELO_AUDITOR, timeout=600)
+    res, seg, err = clasificar_lote(items, MODELO_AUDITOR, timeout=600, sistema=sistema_tono)
     anotar(len(muestra), len(res), seg, err)
     if err:
         return {"error": f"Sonnet no clasificó el tono ({err})", "n": len(muestra)}
@@ -900,7 +955,7 @@ def auditar(con, desde_utc, hasta_utc, n=AUDITORIA_N, semilla=None, registrar=Tr
                         "sonnet": {"activos": sorted(cl), "tono": v[0], "tema": v[1]}})
     if not validos:
         return {"error": "la respuesta de Sonnet no tenía titulares numerados", "n": len(muestra)}
-    return {"n": validos, "activo_exacto": c_act / validos, "activo_alguno": c_alguno / validos,
+    return {"metodo": metodo, "n": validos, "activo_exacto": c_act / validos, "activo_alguno": c_alguno / validos,
             **comparar_tono(pares), "tema": c_tema / validos, "detalle": detalle, "auditor": f"{det}; tono {seg:.0f} s"}
 
 
@@ -936,7 +991,14 @@ def revisa_vos(con, d, h, n=REVISA_VOS_N, semilla=None):
     return L
 
 
-TONO_MINIMO = 0.75        # si la auditoría da menos que esto en tono dos semanas seguidas, el informe lo marca con ⚠️
+TONO_MINIMO = 0.75        # la alerta de tono salta si dos semanas seguidas, con el mismo método, quedan debajo de esto
+
+
+def metodo_de(a):
+    """Método de una auditoría guardada. Las anteriores al campo "metodo" se reconocen por lo que guardaban."""
+    if a.get("metodo"):
+        return a["metodo"]
+    return "mismas-instrucciones" if "tono_intervalo" in a else "viejo"
 
 
 def auditoria_anterior(hasta_dia):
@@ -956,19 +1018,27 @@ def auditoria_anterior(hasta_dia):
     d, f = max(candidatas)
     with open(os.path.join(AUDITORIAS, f), encoding="utf-8") as x:
         a = json.load(x)
-    return None if a.get("error") or a.get("tono") is None else {**a, "_fecha": d}
+    return None if a.get("error") or a.get("tono") is None or not a.get("n") else {**a, "_fecha": d}
 
 
 def alerta_tono(a, hasta_dia):
-    """Texto de la alerta si esta auditoría y la anterior dieron menos de TONO_MINIMO en tono; si no, ""."""
-    if not a or a.get("error") or a.get("tono") is None or a["tono"] >= TONO_MINIMO:
+    """Texto de la alerta de tono, o "". Salta solo si (1) la semana anterior se auditó con el mismo método, (2) las dos
+    dieron menos de TONO_MINIMO y (3) juntando las dos semanas, hasta el extremo alto del intervalo del 95 % queda
+    debajo de TONO_MINIMO: con 60 titulares por semana el intervalo es de ±11 puntos y una semana sola es casi ruido."""
+    if not a or a.get("error") or a.get("tono") is None or not a.get("n") or a["tono"] >= TONO_MINIMO:
         return ""
     prev = auditoria_anterior(hasta_dia)
-    if not prev or prev["tono"] >= TONO_MINIMO:
+    if not prev or metodo_de(prev) != metodo_de(a) or prev["tono"] >= TONO_MINIMO:
+        return ""
+    k = round(a["tono"] * a["n"]) + round(prev["tono"] * prev["n"])
+    n = a["n"] + prev["n"]
+    lo, hi = intervalo(k, n)
+    if hi >= TONO_MINIMO:
         return ""
     return (f"⚠️ Clasificación de noticias: la coincidencia en tono entre Sonnet y Haiku quedó debajo de "
-            f"{_pct0(TONO_MINIMO)} dos semanas seguidas ({_pct0(prev['tono'])} la semana del {prev['_fecha']:%d/%m} y "
-            f"{_pct0(a['tono'])} esta). Conviene revisar cómo clasifica Haiku.")
+            f"{_pct0(TONO_MINIMO)} dos semanas seguidas con el mismo método ({_pct0(prev['tono'])} la semana del "
+            f"{prev['_fecha']:%d/%m} y {_pct0(a['tono'])} esta; juntas, {_pct0(k / n)} de {n} titulares, entre "
+            f"{_pct0(lo)} y {_pct0(hi)}). Conviene revisar cómo clasifica Haiku.")
 
 
 FALLAS_MINIMO = 0.05      # una fuente va al resumen del informe si falló en más de esta parte de las corridas...
@@ -1054,7 +1124,7 @@ def datos_semanales(desde_dia, hasta_dia, auditar_con_claude=True, guardar_en=No
                 aud = f"- Auditoría (Sonnet vs Haiku): no se pudo ({a['error']})"
             else:
                 aud = (f"- Auditoría: Sonnet clasificó {a['n']} titulares al azar sin ver lo que dijo Haiku (tono y tema "
-                       f"con las mismas instrucciones). Coincidencia: tono {_pct0(a['tono'])} "
+                       f"con las mismas instrucciones, más un recordatorio de cuándo va 0). Coincidencia: tono {_pct0(a['tono'])} "
                        f"(con {a['n']} titulares, entre {_pct0(a['tono_intervalo'][0])} y {_pct0(a['tono_intervalo'][1])}); "
                        f"opuestos, uno bueno y el otro malo: {_pct0(a['opuestos'])}; tema {_pct0(a['tema'])}; "
                        f"activo {_pct0(a['activo_exacto'])} "

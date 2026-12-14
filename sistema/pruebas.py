@@ -139,27 +139,54 @@ def semanal_ok():
     partes = trozos(texto)
     assert len(partes) > 1 and all(len(x) <= 3900 for x in partes) and "\n".join(partes) == texto
     assert trozos("y" * 9000)[0] == "y" * 3900
-    # alerta de tono: < 75% dos semanas seguidas (auditorías en una carpeta temporal)
+    # alerta de tono: mismo método, < 75% dos semanas seguidas y el intervalo de las dos juntas debajo de 75%
     import datetime as dt
     import tempfile
     import noticias as N
     guardada = N.AUDITORIAS
+    M = N.METODO_AUDITORIA
+
+    def anterior(**a):
+        with open(os.path.join(tmp, "2026-12-13.json"), "w") as f:
+            json.dump(a, f)
+
     with tempfile.TemporaryDirectory() as tmp:
         N.AUDITORIAS = tmp
         try:
-            dom = dt.date(2026, 12, 13)
-            assert N.alerta_tono({"tono": 0.70}, dom) == ""                       # sin semana anterior
-            with open(os.path.join(tmp, "2026-12-06.json"), "w") as f:
-                json.dump({"tono": 0.80}, f)
-            assert N.alerta_tono({"tono": 0.70}, dom) == ""                       # la anterior estuvo bien
-            with open(os.path.join(tmp, "2026-12-06.json"), "w") as f:
-                json.dump({"tono": 0.73}, f)
-            al = N.alerta_tono({"tono": 0.70}, dom)
-            assert al.startswith("⚠️") and "73%" in al and "70%" in al
-            assert N.alerta_tono({"tono": 0.75}, dom) == ""                       # 75% justo no alerta
+            dom = dt.date(2026, 12, 20)
+            esta = {"metodo": M, "tono": 0.65, "n": 60}
+            assert N.alerta_tono(esta, dom) == ""                                  # sin semana anterior
+            anterior(metodo=M, tono=0.80, n=60)
+            assert N.alerta_tono(esta, dom) == ""                                  # la anterior estuvo bien
+            anterior(metodo=M, tono=0.65, n=60)
+            al = N.alerta_tono(esta, dom)
+            assert al.startswith("⚠️") and "65%" in al and "120 titulares" in al   # 78/120: 56–73%
+            anterior(metodo=M, tono=0.72, n=60)
+            assert N.alerta_tono({**esta, "tono": 0.72}, dom) == ""                # 86/120: 63–79%, puede ser ruido
+            anterior(tono=0.65, n=60, tono_intervalo=[0.52, 0.76])                 # sin "metodo": mismas-instrucciones
+            assert N.alerta_tono(esta, dom) == ""                                  # método distinto
+            assert N.alerta_tono({**esta, "metodo": "mismas-instrucciones"}, dom).startswith("⚠️")
+            anterior(tono=0.63, n=30)                                              # la vieja del 06/12
+            assert N.metodo_de({"tono": 0.63, "n": 30}) == "viejo"
+            assert N.alerta_tono({**esta, "metodo": "mismas-instrucciones", "tono": 0.72}, dom) == ""
+            assert N.alerta_tono({**esta, "tono": 0.75}, dom) == ""                # 75% justo no alerta
             assert N.alerta_tono({"error": "x"}, dom) == ""
         finally:
             N.AUDITORIAS = guardada
+    assert N.SISTEMA_CLASIFICAR_AUDITOR.startswith(N.SISTEMA_CLASIFICAR.split("Respondé SOLO")[0])
+    assert N.SISTEMA_CLASIFICAR_AUDITOR.endswith(N.SISTEMA_CLASIFICAR.split("\n- importancia")[1].split("\n", 1)[1])
+    # limpiar: saca <script> y <style> con su contenido; detectar: el banco que solo aparece como analista no es el activo
+    assert N.limpiar("Sube el dólar <iframe><script>(function(i){i['GoogleAnalyticsObject']=1})</script></iframe>") \
+        == "Sube el dólar"
+    assert N.limpiar("a <STYLE>p{x:1}</style>b <script>sin cierre") == "a b"
+    assert N.detectar("JPMorgan Just Cut Its Hims & Hers Target From $24 to $16")[0] == []
+    assert N.detectar("JPMorgan raises Apple price target to $300")[0] == ["AAPL"]
+    assert N.detectar("Apple price target raised by JPMorgan")[0] == ["AAPL"]
+    assert N.detectar("JPMorgan Downgrades UPS Stock")[0] == []
+    assert N.detectar("J.P. Morgan eleva el precio objetivo de YPF a $62")[0] == ["YPF"]
+    assert N.detectar("JPMorgan Cuts 500 Jobs")[0] == ["JPM"]
+    assert N.detectar("JPMorgan earnings beat estimates as Dimon warns on rates")[0] == ["JPM"]
+    assert N.detectar("JPMorgan cuts Tesla target; JPMorgan shares fall 3%")[0] == ["JPM", "TSLA"]
     # auditoría: intervalo y opuestos
     lo, hi = N.intervalo(52, 60)
     assert 0.75 < lo < 0.77 and 0.92 < hi < 0.94

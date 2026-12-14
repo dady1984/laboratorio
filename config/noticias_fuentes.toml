@@ -110,10 +110,21 @@ url = "https://feeds.content.dowjones.io/public/rss/mw_topstories"
 activa = true
 
 # ------------------------------------------------------------------ cripto
+# CoinDesk: desde el 07/12/2026 su RSS responde 429 con el desafío anti-bots de Vercel ("Security Checkpoint", se
+# resuelve con JavaScript en un navegador). No tiene arreglo sin evadirlo: apagada y reemplazada por The Block
+# (Decrypt y Cointelegraph ya estaban).
+# Sus notas siguen entrando vía Google News ("cripto en castellano").
 [[fuente]]
 nombre = "CoinDesk"
 region = "CRIPTO"
 url = "https://www.coindesk.com/arc/outboundfeeds/rss/"
+categorias = ["CRIPTO_GENERAL"]
+activa = false
+
+[[fuente]]
+nombre = "The Block"
+region = "CRIPTO"
+url = "https://www.theblock.co/rss.xml"
 categorias = ["CRIPTO_GENERAL"]
 activa = true
 

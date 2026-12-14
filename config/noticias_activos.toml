@@ -7,6 +7,8 @@
 #   exactas:  se buscan distinguiendo mayúsculas, como palabra entera. Para tickers y nombres que también son
 #             palabras comunes ("Visa", "AMD"). Además, siempre vale "$TICKER" y "(NYSE: TICKER)".
 #   regex:    (opcional) expresiones regulares de Python, distinguiendo mayúsculas, para casos difíciles.
+#   analista: (opcional) true para bancos que también publican recomendaciones: si TODAS sus menciones son como
+#             analista de otra empresa ("X cuts/raises its Y target", "Y downgraded by X"), el activo es Y y no X.
 #
 # El universo es el del laboratorio (56 acciones/ETFs, IBIT incluido, + 7 criptos; datos/manifiesto.json).
 # Si un ticker del universo no está acá, solo se detecta por "$TICKER" o "(NASDAQ: TICKER)".
@@ -150,6 +152,7 @@ exactas = ["JNJ"]
 nombre = "JPMorgan"
 palabras = ["jpmorgan", "jp morgan", "j.p. morgan", "jamie dimon"]
 exactas = ["JPM"]
+analista = true      # "JPMorgan cuts its Hims target": si solo aparece como analista de otro, el activo no es JPM
 
 [activos.KO]
 nombre = "Coca-Cola"

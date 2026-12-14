@@ -48,12 +48,16 @@ inversión.**
 
 `laboratorio-noticias.timer` → `sistema/noticias.py`:
 
-1. Lee las fuentes de `config/noticias_fuentes.toml` (medios argentinos, CNBC, MarketWatch, CoinDesk, Cointelegraph,
-   Decrypt, Yahoo Finance por ticker y búsquedas de Google News). Guarda en `noticias/noticias.db` solo título,
+1. Lee las fuentes de `config/noticias_fuentes.toml` (medios argentinos, CNBC, MarketWatch, Cointelegraph, Decrypt,
+   The Block, Yahoo Finance por ticker y búsquedas de Google News). Guarda en `noticias/noticias.db` solo título,
    bajada, fuente, link, hora de publicación y de captura; nunca el artículo. Sin duplicados (link y título
-   normalizado). Ignora lo publicado hace más de 2 días. Si una fuente falla, la anota y sigue.
+   normalizado). Ignora lo publicado hace más de 2 días. Si una fuente falla, la anota y sigue. De la bajada saca las
+   etiquetas HTML y los bloques `<script>`/`<style>` enteros. CoinDesk está apagada desde el 2026-12-14 (su RSS pide
+   el desafío anti-bots de Vercel; llega igual vía Google News).
 2. Activos por **reglas** (`config/noticias_activos.toml`): tickers y nombres del universo + categorías MERCADO_USA,
-   ARGENTINA, DOLAR_CCL, FED_TASAS, CRIPTO_GENERAL. Lo que no toca ninguno se guarda sin clasificar.
+   ARGENTINA, DOLAR_CCL, FED_TASAS, CRIPTO_GENERAL. Lo que no toca ninguno se guarda sin clasificar. Los bancos
+   marcados `analista = true` (JPMorgan) no cuentan si solo aparecen como analistas de otra empresa ("JPMorgan cuts
+   its Hims target", "Apple downgraded by JPMorgan"): ahí el activo es la otra.
 3. **Mismo hecho**: los titulares de distintas fuentes que cuentan lo mismo (palabras en común ≥ 60%, o ≥ 50% con los
    mismos activos; siempre con al menos un activo en común) se agrupan y se clasifica uno solo; el resto lo copia.
 4. **Claude Haiku** (`claude -p --model haiku`, sin herramientas): una llamada por corrida con todo lo nuevo (lotes de
@@ -67,10 +71,13 @@ inversión.**
    veces y cuándo; todas, en `/semanal noticias`), "Revisá vos" (5 titulares al azar con su clasificación, para
    mirarlos a ojo) y una **auditoría** con Sonnet sobre 60 titulares al azar de la semana, sin ver lo que dijo Haiku:
    los activos los decide a ciegas (audita las reglas) y el tono y el tema los decide con las MISMAS instrucciones y
-   los mismos activos que Haiku (`TONO_TEMA`/`SISTEMA_CLASIFICAR`). Se informa el % de coincidencia en tono (con su
+   los mismos activos que Haiku más un recordatorio de cuándo va 0 (opinión, pregunta, previa, mixto) con 3 ejemplos
+   (`SISTEMA_CLASIFICAR_AUDITOR`; el de Haiku no cambia). Se informa el % de coincidencia en tono (con su
    intervalo del 95 %), los "opuestos" (uno dijo bueno y el otro malo), tema y activo. Detalle:
-   `noticias/auditorias/AAAA-MM-DD.json`. Prueba del 2026-12-06 (reglas de desempate descartadas):
-   `pruebas/tono_2026-12-06/` (fuera de git).
+   `noticias/auditorias/AAAA-MM-DD.json`, con su `metodo`. La ⚠️ de tono salta solo si dos semanas seguidas
+   auditadas con el mismo método dan menos de 75 % y, juntando las dos (120 titulares), el extremo alto del
+   intervalo del 95 % también queda debajo de 75 %. Pruebas: `pruebas/tono_2026-12-06/` (reglas de desempate
+   descartadas) y `pruebas/tono_2026-12-14/` (recordatorio), fuera de git.
 
 ```bash
 .venv/bin/python sistema/noticias.py                    # lo que corre el timer
