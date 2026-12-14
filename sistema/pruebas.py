@@ -275,6 +275,88 @@ def cripto_ampliada_ok():
     print(f"cripto ampliada: OK ({len(nuevas)} monedas fuera de la base; base sin futuro, conteo aparte, alta mensual)")
 
 
+def redetectar_ok():
+    """redetectar sobre una base temporal: compara activos, categorías, estado y tono de TODAS las filas contra lo
+    esperado (escrito a mano), con una fuente apagada cuyas categorías no se pueden perder (caso CoinDesk, 14/12/2026).
+    También: --simular no escribe ni copia; con cambios, primero hay una copia con fecha idéntica a la base de antes."""
+    import glob
+    import sqlite3
+    import tempfile
+    import noticias as N
+    guardar = {k: getattr(N, k) for k in ("DB", "CARPETA", "RESPALDOS", "LOCK", "CFG_FUENTES")}
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            N.CARPETA, N.DB = tmp, os.path.join(tmp, "noticias.db")
+            N.RESPALDOS, N.LOCK = os.path.join(tmp, "respaldos"), os.path.join(tmp, ".lock")
+            N.CFG_FUENTES = os.path.join(tmp, "fuentes.toml")
+            with open(N.CFG_FUENTES, "w") as f:
+                f.write('[[fuente]]\nnombre = "Activa"\nurl = "x"\ncategorias = ["MERCADO_USA"]\nactiva = true\n\n'
+                        '[[fuente]]\nnombre = "SinCat"\nurl = "y"\nactiva = true\n\n'
+                        '[[fuente]]\nnombre = "Apagada"\nurl = "z"\ncategorias = ["CRIPTO_GENERAL"]\nactiva = false\n')
+            # (fuente, titulo, guardado (activos, categorías, estado), esperado después)
+            filas = [
+                ("Apagada", "U.S. Senate committee advances CFTC nominees to final vote",   # la categoría es SOLO
+                 ("", ",CRIPTO_GENERAL,", "ok"), ("", ",CRIPTO_GENERAL,", "ok")),           # de la fuente
+                ("Apagada", "DATs are attracting activist investors",
+                 ("", ",CRIPTO_GENERAL,", "ok"), ("", ",CRIPTO_GENERAL,", "ok")),
+                ("Apagada", "Bitcoin sube 3% en la semana",
+                 (",BTC,", ",CRIPTO_GENERAL,", "ok"), (",BTC,", ",CRIPTO_GENERAL,", "ok")),
+                ("Activa", "JPMorgan Just Cut Its Hims & Hers Target From $24 to $16",
+                 (",JPM,", ",MERCADO_USA,", "ok"), ("", ",MERCADO_USA,", "ok")),
+                ("Activa", "JPMorgan Cuts 500 Jobs",
+                 (",JPM,", ",MERCADO_USA,", "ok"), (",JPM,", ",MERCADO_USA,", "ok")),
+                ("SinCat", "JPMorgan Downgrades UPS Stock",
+                 (",JPM,", "", "ok"), ("", "", "sin_activo")),
+                ("SinCat", "Apple beats estimates as iPhone sales jump",
+                 ("", "", "sin_activo"), (",AAPL,", "", "pendiente")),
+                ("SinCat", "El riesgo país subió 20 puntos",
+                 ("", ",ARGENTINA,", "ok"), ("", ",ARGENTINA,", "ok")),
+                ("Vieja", "Ethereum cae 5%",                         # fuente que ya no está en la config
+                 (",ETH,", ",CRIPTO_GENERAL,", "ok"), (",ETH,", ",CRIPTO_GENERAL,", "ok")),
+            ]
+            con = N.conectar()
+            for i, (fu, t, (a, c, e), _) in enumerate(filas, 1):
+                con.execute("INSERT INTO noticias(id,titulo,bajada,fuente,link,titulo_norm,capturado_utc) "
+                            "VALUES(?,?,'',?,?,?,'2026-12-01 00:00:00')", (i, t, fu, f"l{i}", N.titulo_norm(t)))
+                con.execute("INSERT INTO clasif(noticia_id,activos,categorias,estado,tono) VALUES(?,?,?,?,?)",
+                            (i, a, c, e, 1 if e == "ok" else None))
+            con.commit()
+            con.close()
+
+            def leer(ruta=None):
+                c = sqlite3.connect(ruta or N.DB)
+                out = {r[0]: r[1:] for r in c.execute("SELECT noticia_id, activos, categorias, estado, tono FROM clasif")}
+                c.close()
+                return out
+
+            antes = leer()
+            r = N.redetectar(simular=True)
+            assert r["cambiados"] == 3 and r["respaldo"] is None, r
+            assert (r["solo_activos"], r["solo_categorias"], r["a_sin_activo"], r["a_la_cola"]) == (3, 0, 1, 1), r
+            assert leer() == antes and not os.path.exists(N.RESPALDOS)              # simular no escribe ni copia
+            r = N.redetectar()
+            ahora = leer()
+            esperado = {i: (*x[3], antes[i][3]) for i, x in enumerate(filas, 1)}  # tono intacto
+            assert ahora == esperado, {i: (ahora[i], esperado[i]) for i in ahora if ahora[i] != esperado[i]}
+            copias = glob.glob(os.path.join(N.RESPALDOS, "noticias_*_redetectar.db"))
+            assert copias == [r["respaldo"]] and leer(copias[0]) == antes            # copia con fecha, igual a antes
+            r = N.redetectar()
+            assert r["cambiados"] == 0 and r["respaldo"] is None and len(os.listdir(N.RESPALDOS)) == 1
+            # respaldo() deja solo las últimas RESPALDOS_MAX: con 11 viejas + la de redetectar + una nueva, quedan 10
+            viejas = [f"noticias_2026-11-{d:02d}_120000_prueba.db" for d in range(1, 12)]
+            for f in viejas + ["otro_archivo.db"]:
+                open(os.path.join(N.RESPALDOS, f), "w").close()
+            nueva = N.respaldo("prueba")
+            quedan = sorted(os.listdir(N.RESPALDOS))
+            assert len([f for f in quedan if f.startswith("noticias_")]) == N.RESPALDOS_MAX == 10, quedan
+            assert os.path.basename(nueva) in quedan and os.path.basename(copias[0]) in quedan
+            assert "otro_archivo.db" in quedan and viejas[:3] == [f for f in viejas if f not in quedan]
+        finally:
+            for k, v in guardar.items():
+                setattr(N, k, v)
+    print("redetectar: OK (activos, categorías, estado y tono de toda la base; fuente apagada; simular; copia previa; últimas 10 copias)")
+
+
 def fechas_al_azar(n, semilla=2026):
     ev = pd.read_parquet(os.path.join(INFORME_BASE, "eventos.parquet"))
     m = D.manifiesto()
@@ -315,6 +397,7 @@ def main():
     grupos_ok()
     semanal_ok()
     cripto_ampliada_ok()
+    redetectar_ok()
     fallas = fechas_al_azar(3 if rapido else 30)
     print("OK: todas las pruebas pasaron" if not fallas else "FALLARON pruebas")
     return 1 if fallas else 0

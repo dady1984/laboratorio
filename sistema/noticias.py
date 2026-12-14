@@ -15,10 +15,11 @@ Corre con el timer laboratorio-noticias (cada 2 horas, Persistent=true):
 Uso:
   noticias.py                     recolección + clasificación (lo que corre el timer)
   noticias.py --solo-recolectar   sin clasificar
-  noticias.py --reclasificar      vuelve a la cola todo lo que tiene activo y lo clasifica de nuevo
+  noticias.py --reclasificar      vuelve a la cola todo lo que tiene activo y lo clasifica de nuevo (copia previa)
   noticias.py --prueba-telegram   corrida real + mensaje marcado PRUEBA con el resumen y 10 ejemplos
   noticias.py --ver TICKER        imprime los últimos titulares clasificados de un activo
-  noticias.py --redetectar        vuelve a aplicar las reglas de activos a todo lo guardado (sin Claude)
+  noticias.py --redetectar        vuelve a aplicar las reglas de activos a todo lo guardado (sin Claude; copia previa)
+  noticias.py --redetectar --simular   lo mismo sin escribir nada: muestra qué cambiaría (activos y categorías)
 """
 import email.utils
 import fcntl
@@ -49,6 +50,8 @@ from comun import BASE, DATOS, ESTADO_DIR, claude_redactar, guardar_json, log, n
 CARPETA = os.path.join(BASE, "noticias")
 DB = os.path.join(CARPETA, "noticias.db")
 AUDITORIAS = os.path.join(CARPETA, "auditorias")
+RESPALDOS = os.path.join(CARPETA, "respaldos")   # copias con fecha, antes de cada cambio masivo
+RESPALDOS_MAX = 10                               # quedan las últimas 10; las más viejas se borran
 CFG_FUENTES = os.path.join(BASE, "config", "noticias_fuentes.toml")
 CFG_ACTIVOS = os.path.join(BASE, "config", "noticias_activos.toml")
 LOCK = os.path.join(ESTADO_DIR, ".noticias.lock")
@@ -163,6 +166,36 @@ def conectar(solo_lectura=False):
         con.execute("CREATE INDEX IF NOT EXISTS i_clasif_grupo ON clasif(grupo)")
     con.row_factory = sqlite3.Row
     return con
+
+
+def respaldo(motivo):
+    """Copia con fecha de la base ANTES de un cambio masivo (redetectar, reclasificar). Usa la API de backup de SQLite
+    (copia consistente aunque la base esté en uso) y verifica la copia. Si algo falla, levanta la excepción: sin copia
+    no hay cambio masivo. Con la copia nueva ya verificada, deja solo las últimas RESPALDOS_MAX (borra las más viejas;
+    solo archivos noticias_*.db de RESPALDOS). Devuelve la ruta de la copia."""
+    os.makedirs(RESPALDOS, exist_ok=True)
+    ruta = os.path.join(RESPALDOS, f"noticias_{datetime.now(ARG):%Y-%m-%d_%H%M%S}_{motivo}.db")
+    if os.path.exists(ruta):
+        raise FileExistsError(ruta)
+    origen = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=60)
+    copia = sqlite3.connect(ruta)
+    try:
+        origen.backup(copia)
+        if copia.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise sqlite3.DatabaseError(f"la copia {ruta} no pasó quick_check")
+        for t in ("noticias", "clasif"):
+            a, b = (c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for c in (origen, copia))
+            if a != b:
+                raise sqlite3.DatabaseError(f"la copia de {t} tiene {b} filas y la base {a}")
+    finally:
+        origen.close()
+        copia.close()
+    log(f"[noticias] copia antes de {motivo}: {ruta}")
+    copias = sorted(f for f in os.listdir(RESPALDOS) if re.fullmatch(r"noticias_\d{4}-\d\d-\d\d_\d{6}_[\w-]+\.db", f))
+    for f in copias[:-RESPALDOS_MAX]:                      # el nombre empieza con la fecha: orden = antigüedad
+        os.remove(os.path.join(RESPALDOS, f))
+        log(f"[noticias] copia vieja borrada: {f}")
+    return ruta
 
 
 # ================================================================== reglas (activos y categorías)
@@ -646,7 +679,8 @@ def clasificar_pendientes(con, modelo="haiku", lote=80, timeout=420, ignorar_atr
 
 
 def reclasificar_todo(con):
-    """Vuelve a la cola todo lo que tiene activo (y le borra la clasificación y el grupo)."""
+    """Vuelve a la cola todo lo que tiene activo (y le borra la clasificación y el grupo). Antes hace una copia con fecha."""
+    respaldo("reclasificar")
     n = con.execute("UPDATE clasif SET estado='pendiente', tono=NULL, tema=NULL, importancia=NULL, modelo=NULL, "
                     "segundos=NULL, intentos=0, error=NULL, clasificado_utc=NULL, grupo=NULL "
                     "WHERE estado!='sin_activo'").rowcount
@@ -1197,28 +1231,35 @@ def texto_ver(clave, n=10):
     return "\n".join(L)
 
 
-def redetectar():
+def redetectar(simular=False):
     """Vuelve a aplicar las reglas (config/noticias_activos.toml) a TODOS los titulares guardados, después de cambiarlas.
+    Compara activos Y categorías (las de la fuente salen de todas las fuentes de la config, también las apagadas).
     No llama a Claude: tono y tema quedan. Si un titular sin activo ahora tiene uno, pasa a la cola (pendiente);
-    si tenía y ya no, queda sin_activo. Devuelve {cambiados, a_la_cola, a_sin_activo}."""
+    si tenía y ya no, queda sin_activo. Si hay cambios, primero hace una copia con fecha (respaldo).
+    simular=True: no escribe nada, solo dice qué cambiaría.
+    Devuelve {cambiados, solo_activos, solo_categorias, activos_y_categorias, a_la_cola, a_sin_activo, por_fuente,
+    respaldo, cambios: [{id, fuente, titulo, antes, despues}]}."""
     os.makedirs(ESTADO_DIR, exist_ok=True)
     lock = open(LOCK, "w")
     fcntl.flock(lock, fcntl.LOCK_EX)          # espera a que termine la corrida del timer, si hay una
-    con = conectar()
+    con = conectar(solo_lectura=simular)
     try:
         cfg = cargar_fuentes()
         # categorías de TODAS las fuentes de la config, también las apagadas: sus titulares viejos las siguen teniendo
         cats_fuente = {f[1]: f[3] for f in lista_fuentes(cfg)}
         cats_fuente.update({f["nombre"]: tuple(f.get("categorias", [])) for f in cfg.get("fuente", [])})
-        res = Counter()
+        res, por_fuente, cambios = Counter(), Counter(), []
         filas = con.execute("SELECT n.id, n.titulo, n.bajada, n.fuente, c.activos, c.categorias, c.estado "
                             "FROM noticias n JOIN clasif c ON c.noticia_id=n.id").fetchall()
         for f in filas:
             a, c = detectar(f["titulo"], f["bajada"], cats_fuente.get(f["fuente"], ()))
             a, c = _lista(a), _lista(c)
-            if (a, c) == (f["activos"], f["categorias"]):
+            cambia_a, cambia_c = a != (f["activos"] or ""), c != (f["categorias"] or "")
+            if not (cambia_a or cambia_c):
                 continue
             res["cambiados"] += 1
+            res["activos_y_categorias" if cambia_a and cambia_c else "solo_activos" if cambia_a else "solo_categorias"] += 1
+            por_fuente[f["fuente"]] += 1
             estado = f["estado"]
             if (a or c) and estado == "sin_activo":
                 estado = "pendiente"
@@ -1226,16 +1267,41 @@ def redetectar():
             elif not (a or c) and estado != "sin_activo":
                 estado = "sin_activo"
                 res["a_sin_activo"] += 1
-            con.execute("UPDATE clasif SET activos=?, categorias=?, estado=? WHERE noticia_id=?", (a, c, estado, f["id"]))
-        con.commit()
-        return dict(res)
+            cambios.append({"id": f["id"], "fuente": f["fuente"], "titulo": f["titulo"],
+                            "antes": (f["activos"], f["categorias"], f["estado"]), "despues": (a, c, estado)})
+        ruta = None
+        if cambios and not simular:
+            ruta = respaldo("redetectar")
+            for x in cambios:
+                con.execute("UPDATE clasif SET activos=?, categorias=?, estado=? WHERE noticia_id=?", (*x["despues"], x["id"]))
+            con.commit()
+        return {**{k: res[k] for k in ("cambiados", "solo_activos", "solo_categorias", "activos_y_categorias",
+                                       "a_la_cola", "a_sin_activo")},
+                "por_fuente": dict(por_fuente.most_common()), "respaldo": ruta, "cambios": cambios}
     finally:
         con.close()
 
 
+def texto_redetectar(r, simular, max_lineas=60):
+    L = [f"SIMULACIÓN, no se escribió nada. Cambiarían: {r['cambiados']}" if simular else f"Cambiados: {r['cambiados']}",
+         f"  solo activos {r['solo_activos']}, solo categorías {r['solo_categorias']}, "
+         f"activos y categorías {r['activos_y_categorias']}; a la cola {r['a_la_cola']}, a sin_activo {r['a_sin_activo']}",
+         "  por fuente: " + (", ".join(f"{k} {v}" for k, v in r["por_fuente"].items()) or "—")]
+    if r["respaldo"]:
+        L.append(f"  copia previa: {r['respaldo']}")
+    for x in r["cambios"][:max_lineas]:
+        (a0, c0, e0), (a1, c1, e1) = x["antes"], x["despues"]
+        L.append(f"- [{x['fuente']}] {x['titulo'][:90]}\n    activos {a0 or '∅'} → {a1 or '∅'} · categorías {c0 or '∅'} → "
+                 f"{c1 or '∅'} · {e0} → {e1}")
+    if len(r["cambios"]) > max_lineas:
+        L.append(f"… y {len(r['cambios']) - max_lineas} más")
+    return "\n".join(L)
+
+
 def main(argv):
     if "--redetectar" in argv:
-        print(redetectar())
+        simular = "--simular" in argv
+        print(texto_redetectar(redetectar(simular=simular), simular))
         return 0
     if "--ver" in argv:
         clave = resolver_clave(argv[argv.index("--ver") + 1])

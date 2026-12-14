@@ -78,6 +78,12 @@ inversión.**
    auditadas con el mismo método dan menos de 75 % y, juntando las dos (120 titulares), el extremo alto del
    intervalo del 95 % también queda debajo de 75 %. Pruebas: `pruebas/tono_2026-12-06/` (reglas de desempate
    descartadas) y `pruebas/tono_2026-12-14/` (recordatorio), fuera de git.
+6. **Cambios masivos sobre la base** (`--redetectar`, `--reclasificar`): antes de escribir hacen siempre una copia con
+   fecha en `noticias/respaldos/noticias_AAAA-MM-DD_HHMMSS_<motivo>.db` (API de backup de SQLite, verificada con
+   `quick_check` y conteo de filas; si la copia falla, no se cambia nada). Quedan las últimas 10; las más viejas se
+   borran solas. La carpeta está fuera de git (`noticias/` en `.gitignore`).
+   `--redetectar` compara activos Y categorías; las categorías de fuente salen de todas las fuentes de la config,
+   también las apagadas. Conviene correr antes `--redetectar --simular`.
 
 ```bash
 .venv/bin/python sistema/noticias.py                    # lo que corre el timer
@@ -85,6 +91,8 @@ inversión.**
 .venv/bin/python sistema/noticias.py --reclasificar     # vuelve a clasificar todo lo que tiene activo
 .venv/bin/python sistema/noticias.py --prueba-telegram  # corrida real + resumen marcado PRUEBA por Telegram
 .venv/bin/python sistema/noticias.py --ver GGAL         # últimos titulares de un activo
+.venv/bin/python sistema/noticias.py --redetectar --simular  # qué cambiaría al reaplicar las reglas (activos y categorías)
+.venv/bin/python sistema/noticias.py --redetectar       # las reaplica (sin Claude)
 journalctl -u laboratorio-noticias -n 50 --no-pager
 ```
 
