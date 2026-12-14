@@ -1206,7 +1206,10 @@ def redetectar():
     fcntl.flock(lock, fcntl.LOCK_EX)          # espera a que termine la corrida del timer, si hay una
     con = conectar()
     try:
-        cats_fuente = {f[1]: f[3] for f in lista_fuentes(cargar_fuentes())}
+        cfg = cargar_fuentes()
+        # categorías de TODAS las fuentes de la config, también las apagadas: sus titulares viejos las siguen teniendo
+        cats_fuente = {f[1]: f[3] for f in lista_fuentes(cfg)}
+        cats_fuente.update({f["nombre"]: tuple(f.get("categorias", [])) for f in cfg.get("fuente", [])})
         res = Counter()
         filas = con.execute("SELECT n.id, n.titulo, n.bajada, n.fuente, c.activos, c.categorias, c.estado "
                             "FROM noticias n JOIN clasif c ON c.noticia_id=n.id").fetchall()
